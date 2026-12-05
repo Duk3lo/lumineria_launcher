@@ -12,7 +12,7 @@ use tokio::process::Command;
 
 use crate::auth::models::AuthSession;
 use crate::games::minecraft::arguments::extract_argument_list;
-use crate::games::minecraft::assets::ensure_assets;
+use crate::games::minecraft::assets::{assets_dir, ensure_assets};
 use crate::games::minecraft::classpath::{build_classpath, ensure_libraries};
 use crate::games::minecraft::version::load_merged_version;
 use crate::net::HideConsoleExt;
@@ -113,7 +113,7 @@ pub async fn launch_minecraft(
     );
     vars.insert(
         "assets_root".into(),
-        instance_dir.join("assets").to_string_lossy().to_string(),
+        assets_dir(&instance_dir).to_string_lossy().to_string(),
     );
     vars.insert(
         "assets_index_name".into(),

@@ -1,6 +1,6 @@
 use futures_util::StreamExt;
 use serde_json::Value;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use tauri::Emitter;
@@ -8,6 +8,56 @@ use tokio::time::{sleep, Duration};
 
 use crate::hashutil::verify_bytes;
 use crate::net;
+
+/// Carpeta de assets común a todas las instancias (`<base>/assets` cuando la
+/// instancia está en `<base>/instances/<id>`), para no bajarlos dos veces.
+pub fn assets_dir(instance_dir: &Path) -> PathBuf {
+    instance_dir
+        .parent()
+        .filter(|p| p.file_name().is_some_and(|n| n == "instances"))
+        .and_then(Path::parent)
+        .unwrap_or(instance_dir)
+        .join("assets")
+}
+
+/// Pasa a la carpeta común los assets que una instancia ya había descargado.
+/// Lo que no se pueda mover se queda donde está y se vuelve a descargar.
+fn move_into(from: &Path, to: &Path) {
+    let Ok(entries) = std::fs::read_dir(from) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        let (source, target) = (entry.path(), to.join(entry.file_name()));
+        if kind.is_dir() {
+            move_into(&source, &target);
+        } else if kind.is_file() {
+            if target.exists() {
+                let _ = std::fs::remove_file(&source);
+            } else if std::fs::create_dir_all(to).is_ok() {
+                let _ = std::fs::rename(&source, &target);
+            }
+        }
+    }
+    // Solo borra la carpeta si quedó vacía.
+    let _ = std::fs::remove_dir(from);
+}
+
+async fn adopt_instance_assets(instance_dir: &Path, shared: &Path) {
+    let own = instance_dir.join("assets");
+    if own == shared || !own.is_dir() {
+        return;
+    }
+    let shared = shared.to_path_buf();
+    let _ = tokio::task::spawn_blocking(move || {
+        for sub in ["indexes", "objects"] {
+            move_into(&own.join(sub), &shared.join(sub));
+        }
+    })
+    .await;
+}
 
 pub async fn ensure_assets(
     window: &tauri::Window,
@@ -20,7 +70,9 @@ pub async fn ensure_assets(
         .unwrap_or("legacy");
     let asset_url = version_json["assetIndex"]["url"].as_str();
 
-    let indexes_dir = instance_dir.join("assets").join("indexes");
+    let assets = assets_dir(instance_dir);
+    adopt_instance_assets(instance_dir, &assets).await;
+    let indexes_dir = assets.join("indexes");
     tokio::fs::create_dir_all(&indexes_dir)
         .await
         .map_err(|e| e.to_string())?;
@@ -45,7 +97,7 @@ pub async fn ensure_assets(
             .map_err(|e| e.to_string())?;
         serde_json::from_str(&raw).map_err(|e| e.to_string())?
     };
-    let objects_dir = instance_dir.join("assets").join("objects");
+    let objects_dir = assets.join("objects");
     let objects = index_json["objects"]
         .as_object()
         .cloned()
@@ -101,7 +153,7 @@ pub async fn ensure_assets(
                         Ok(resp) if resp.status().is_success() => match resp.bytes().await {
                             Ok(bytes) => match verify_bytes(&bytes, &hash, "sha1") {
                                 Ok(()) => {
-                                    if tokio::fs::write(&dest_file, &bytes).await.is_ok() {
+                                    if write_atomic(&dest_file, &bytes).await.is_ok() {
                                         success = true;
                                         break;
                                     } else {
@@ -150,4 +202,43 @@ pub async fn ensure_assets(
     }
 
     Ok(())
+}
+
+/// Escribe en un temporal y lo renombra: nadie ve un asset a medio escribir.
+async fn write_atomic(dest: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let part = dest.with_extension(format!("{}.part", NEXT.fetch_add(1, Ordering::Relaxed)));
+    tokio::fs::write(&part, bytes).await?;
+    tokio::fs::rename(&part, dest).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn instances_share_one_assets_dir() {
+        let a = assets_dir(Path::new("/base/instances/a"));
+        assert_eq!(a, Path::new("/base/assets"));
+        assert_eq!(a, assets_dir(Path::new("/base/instances/b")));
+        assert_eq!(
+            assets_dir(Path::new("/otra/carpeta")),
+            Path::new("/otra/carpeta/assets")
+        );
+    }
+
+    #[tokio::test]
+    async fn existing_instance_assets_are_moved_not_redownloaded() {
+        let base = tempfile::tempdir().unwrap();
+        let instance = base.path().join("instances").join("a");
+        let object = instance.join("assets/objects/ab/abcd");
+        std::fs::create_dir_all(object.parent().unwrap()).unwrap();
+        std::fs::write(&object, "x").unwrap();
+
+        let shared = assets_dir(&instance);
+        adopt_instance_assets(&instance, &shared).await;
+
+        assert!(shared.join("objects/ab/abcd").is_file());
+        assert!(!instance.join("assets/objects").exists());
+    }
 }

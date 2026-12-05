@@ -58,3 +58,6 @@ sha1 = "0.11.0"
 keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service"] }
 wgpu = "30.0.0"
 
+
+[dev-dependencies]
+tempfile = { workspace = true }
