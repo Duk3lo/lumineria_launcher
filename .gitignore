@@ -28,4 +28,15 @@ flatpak-builder-tools/
 .flatpak-builder/
 *.flatpak
 flatpak-cargo-generator.py
-generated-sources.json*.patch
+generated-sources.json
+*.patch
+
+# --- Rust / Cargo (workspace) ---
+/target/
+.env
+.env.*
+*.pem
+*.key
+
+# Sidecar del agente copiado para el manager
+apps/manager/src-tauri/lumineria-agent-*

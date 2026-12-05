@@ -1,0 +1,94 @@
+use crate::api::utils::EnvFile;
+use crate::system::packwiz;
+use protocol::ServerEvent;
+use tokio::fs;
+use tokio::sync::mpsc;
+
+pub(crate) async fn ensure_packwiz_initialized(
+    dest_dir: &std::path::Path,
+    pack_dir: &std::path::Path,
+    packwiz_bin: &std::path::Path,
+    id: &str,
+    tx: &mpsc::UnboundedSender<ServerEvent>,
+) -> anyhow::Result<()> {
+    if pack_dir.join("pack.toml").exists() {
+        return Ok(());
+    }
+    tokio::fs::create_dir_all(pack_dir).await?;
+    let _ = tx.send(ServerEvent::PackwizLog {
+        id: id.to_string(),
+        line: "⚠️ No se encontró un modpack. Auto-inicializando...".into(),
+    });
+    let env_path = dest_dir.join("server.env");
+    let env_data = fs::read_to_string(&env_path).await.unwrap_or_default();
+    let env = EnvFile::parse(&env_data);
+    let mc_version = env.get("MC_VERSION").unwrap_or("1.21.1").to_string();
+    let server_type = env.get("SERVER_TYPE").unwrap_or("fabric").to_string();
+
+    let (loader, packwiz_mc_version): (&str, String) = match server_type.as_str() {
+        "paper" => ("paper", mc_version.clone()),
+        "velocity" => ("none", "1.21.1".to_string()),
+        "folia" => ("paper", mc_version.clone()),
+        other => (other, mc_version.clone()),
+    };
+
+    // Sin versión explícita, packwiz elige la última, que puede no ser la del servidor.
+    let mut loader_args = Vec::new();
+    if let Some(build) = env.get("ENGINE_BUILD").filter(|b| !b.is_empty()) {
+        if matches!(loader, "neoforge" | "forge" | "fabric") {
+            let build = build
+                .strip_prefix(&format!("{mc_version}-"))
+                .unwrap_or(build);
+            loader_args = vec![format!("--{loader}-version"), build.to_string()];
+        }
+    }
+
+    let output = tokio::process::Command::new(packwiz_bin)
+        .args([
+            "init",
+            "--name",
+            id,
+            "--author",
+            "Lumineria",
+            "--mc-version",
+            &packwiz_mc_version,
+            "--modloader",
+            loader,
+            "-y",
+        ])
+        .args(&loader_args)
+        .current_dir(pack_dir)
+        .output()
+        .await?;
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let detail = if !stderr.trim().is_empty() {
+            stderr.trim()
+        } else {
+            stdout.trim()
+        };
+        anyhow::bail!("No pude inicializar packwiz para '{}': {}", id, detail);
+    }
+    Ok(())
+}
+
+/// Reindexa tras un cambio que ya está hecho en disco: si falla se avisa en el
+/// log del pack, pero la operación no se da por perdida.
+pub(crate) async fn refresh_or_warn(
+    pack_dir: &std::path::Path,
+    id: &str,
+    tx: &mpsc::UnboundedSender<ServerEvent>,
+) {
+    let line = match packwiz::refresh(pack_dir).await {
+        Ok(log) => log,
+        Err(e) => format!("⚠️ El índice del pack no se actualizó: {e}"),
+    };
+    if !line.is_empty() {
+        let _ = tx.send(ServerEvent::PackwizLog {
+            id: id.to_string(),
+            line,
+        });
+    }
+}

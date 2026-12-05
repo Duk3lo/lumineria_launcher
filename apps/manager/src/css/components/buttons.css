@@ -1,0 +1,91 @@
+button {
+    background-color: #89b4fa;
+    color: #11111b;
+    border: none;
+    padding: 10px 15px;
+    border-radius: 5px;
+    cursor: pointer;
+    font-weight: bold;
+}
+
+button:disabled {
+    background-color: #45475a;
+    cursor: not-allowed;
+}
+
+button.active {
+    background-color: #cba6f7;
+}
+
+/* Foco visible para teclado */
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[tabindex]:focus-visible {
+    outline: 2px solid #cba6f7;
+    outline-offset: 2px;
+}
+
+button.danger-btn {
+    background-color: #f38ba8;
+    color: #11111b;
+}
+
+/* Spinner en botones con acción en curso */
+button.is-loading::before {
+    content: '';
+    display: inline-block;
+    width: 0.9em;
+    height: 0.9em;
+    margin-right: 8px;
+    vertical-align: -0.12em;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 50%;
+    animation: btn-spin 0.7s linear infinite;
+}
+
+@keyframes btn-spin {
+    to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    button.is-loading::before { animation-duration: 2s; }
+}
+
+/* Barra de progreso de instalaciones */
+.progress-wrap {
+    padding: 6px 20px 10px;
+}
+
+.progress-label {
+    font-size: 0.75rem;
+    color: #a6adc8;
+    margin-bottom: 4px;
+    overflow-wrap: anywhere;
+}
+
+.progress-track {
+    height: 6px;
+    background: #313244;
+    border-radius: 3px;
+    overflow: hidden;
+}
+
+.progress-bar {
+    height: 100%;
+    width: 0;
+    background: #fab387;
+    transition: width 0.3s;
+}
+
+/* Estado vacío */
+.empty-state {
+    grid-column: 1 / -1;
+    text-align: center;
+    color: #a6adc8;
+    padding: 40px 10px;
+}
+
+.empty-state p { margin-bottom: 15px; }

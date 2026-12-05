@@ -1,0 +1,726 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Lumineria Server Manager</title>
+
+    <!-- Rutas corregidas hacia los CSS -->
+    <link rel="stylesheet" href="css/base/globals.css">
+    <link rel="stylesheet" href="css/layout/layout.css">
+    <link rel="stylesheet" href="css/components/sidebar.css">
+    <link rel="stylesheet" href="css/components/buttons.css">
+    <link rel="stylesheet" href="css/components/cards.css">
+    <link rel="stylesheet" href="css/components/modals.css">
+    <link rel="stylesheet" href="css/components/terminal.css">
+    <link rel="stylesheet" href="css/components/tabs.css">
+    <link rel="stylesheet" href="css/components/toast.css">
+
+    <!-- Ruta corregida hacia el JS principal -->
+    <script type="module" src="js/main.js" defer></script>
+</head>
+
+<body>
+    <div class="launcher-container">
+        <aside class="sidebar">
+            <div class="logo">LUMINERIA<br><span style="font-size: 0.5em; color: #a6e3a1;">SERVER MANAGER</span></div>
+            <ul class="game-list">
+                <li class="active" id="btn-nav-local">💻 Agente Local</li>
+                <li id="btn-nav-remote">🌐 Agente Remoto</li>
+                <li id="btn-nav-trash">🗑 Papelera</li>
+            </ul>
+            <button id="btn-new-server" class="primary-btn"
+                style="margin: 20px; font-size: 0.9rem; padding: 10px; background-color: #a6e3a1; color: #11111b;">+
+                Crear Servidor</button>
+
+            <button id="btn-publish-settings" class="secondary-btn" style="margin: 0 20px 20px;">⚙️ Config. de
+                Publicación</button>
+
+            <div class="sidebar-footer">
+                <div class="account-row">
+                    <div class="account-btn" style="cursor: default;">
+                        <span id="connection-status-dot" style="color: #f38ba8;">●</span>
+                        <span id="status-panel" role="status">Desconectado</span>
+                    </div>
+                    <div id="progress-wrap" class="progress-wrap hidden">
+                        <div id="progress-label" class="progress-label"></div>
+                        <div class="progress-track" role="progressbar" aria-label="Progreso de la instalación"
+                            aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progress-track">
+                            <div id="progress-bar" class="progress-bar"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </aside>
+
+        <main class="content">
+            <div id="runtime-banner" class="runtime-banner hidden" role="alert">
+                <strong>⚠ No se detectó podman/docker:</strong>
+                usa el modo Java directo o instala podman. Los servidores en contenedor no podrán arrancar.
+            </div>
+            <!-- VISTA: CONEXIÓN -->
+            <div id="view-connection" class="view-section active">
+                <div class="hero">
+                    <h1 id="conn-title">Modo Local</h1>
+                    <p id="conn-subtitle">Inicia el agente en tu propia máquina.</p>
+
+                    <div id="local-setup" style="margin-top: 20px;">
+                        <button id="btn-pick-folder" title="Elige la carpeta donde se guardarán tus servidores" class="secondary-btn">📂 Elegir Carpeta de Servidores</button>
+                        <p id="folder-path" style="font-family: monospace; color: #a6e3a1; margin: 10px 0;">Ninguna
+                            seleccionada</p>
+                        <button id="btn-start-local" class="primary-btn" disabled>Iniciar y Conectar</button>
+                    </div>
+
+                    <div id="remote-setup" class="hidden" style="margin-top: 20px;">
+                        <input type="text" id="input-url" aria-label="Dirección del agente remoto" placeholder="ws://tuvps:8080/ws?token=TU_TOKEN"
+                            style="width: 300px; padding: 10px; border-radius: 5px; border: none;">
+                        <button id="btn-connect-remote" class="primary-btn">Conectar</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- VISTA: PAPELERA -->
+            <div id="view-trash" class="view-section hidden">
+                <div class="hero">
+                    <h1>Papelera</h1>
+                    <p>Lo que borras se conserva 30 días aquí y puedes restaurarlo.</p>
+                    <div style="display: flex; gap: 10px; margin-bottom: 15px;">
+                        <button id="btn-trash-back" class="secondary-btn">← Volver</button>
+                        <button id="btn-trash-refresh" class="secondary-btn">↻ Actualizar</button>
+                        <button id="btn-trash-empty" class="secondary-btn"
+                            style="margin-left: auto; color: #f38ba8; border-color: #f38ba8;">Vaciar papelera</button>
+                    </div>
+                    <div id="trash-list"></div>
+                </div>
+            </div>
+
+            <!-- VISTA: LISTA DE SERVIDORES (GRID) -->
+            <div id="view-grid" class="view-section hidden">
+                <div class="hero">
+                    <h1>Tus Servidores</h1>
+                    <button id="btn-refresh-list" class="secondary-btn" style="margin-bottom: 15px;">↻ Actualizar
+                        Lista</button>
+                    <div id="server-grid" class="profiles-grid"></div>
+                </div>
+            </div>
+
+            <!-- VISTA: DETALLES DEL SERVIDOR -->
+            <!-- VISTA: DETALLES DEL SERVIDOR -->
+            <div id="view-server-detail" class="view-section hidden">
+                <div class="instance-header">
+                    <button id="btn-back-grid" class="secondary-btn">← Volver</button>
+                    <h1 id="detail-title">Nombre del Servidor</h1>
+                    <span id="detail-badge" class="badge"
+                        style="margin-left: 10px; background: #cba6f7; color: #11111b; padding: 4px 8px; border-radius: 4px; font-weight: bold;">Paper
+                        1.20.1</span>
+                </div>
+
+                <div class="instance-controls server-only" style="display: flex; gap: 10px; margin: 20px 0; align-items: center;">
+                    <button id="btn-detail-start" class="primary-btn"
+                        style="background-color: #a6e3a1; color: #11111b;">▶ Iniciar</button>
+                    <button id="btn-detail-stop" class="primary-btn"
+                        style="background-color: #f38ba8; color: #11111b;">■ Detener</button>
+                    <button id="btn-detail-restart" class="secondary-btn">↻ Reiniciar</button>
+                    <span id="detail-status-text" style="margin-left: auto; color: #a6e3a1;">Detenido</span>
+                </div>
+
+                <!-- PESTAÑAS -->
+                <div class="instance-tabs"
+                    style="display: flex; gap: 10px; border-bottom: 2px solid #45475a; margin-bottom: 20px;">
+                    <button class="tab-btn active server-only" data-tab="tab-console">Terminal</button>
+                    <button class="tab-btn" id="tab-btn-packwiz" data-tab="tab-packwiz">Mods (Packwiz)</button>
+                    <button class="tab-btn hidden" id="tab-btn-velocity-plugins" data-tab="tab-velocity-plugins">🔌
+                        Plugins (Velocity)</button>
+                    <button class="tab-btn" data-tab="tab-updates">Actualizaciones</button>
+                    <button class="tab-btn" data-tab="tab-config">🗂️ Archivos</button>
+                    <button id="btn-detail-delete" class="secondary-btn"
+                        style="margin-left: auto; color: #f38ba8; border-color: #f38ba8;">🗑 Mover a la papelera</button>
+                </div>
+
+                <!-- CONTENIDO PESTAÑAS -->
+                <div class="instance-tab-content">
+                    <div id="tab-console" class="tab-pane active">
+                        <div style="display:flex; gap:20px; margin-bottom:15px; flex-wrap:wrap;">
+                            <div style="display:flex; gap:8px; align-items:center;">
+                                <label style="color:#cdd6f4; font-size:0.85em;">Ícono (64x64):</label>
+                                <input type="file" id="server-icon-input" accept="image/png,image/jpeg,image/webp"
+                                    style="color:#cdd6f4;">
+                                <button id="btn-upload-icon" class="secondary-btn">🖼️ Subir Ícono</button>
+                            </div>
+                            <div style="display:flex; gap:8px; align-items:center;">
+                                <label style="color:#cdd6f4; font-size:0.85em;">MOTD:</label>
+                                <input type="text" id="motd-input" placeholder="Mensaje del día"
+                                    style="width:220px; padding:8px;">
+                                <button id="btn-set-motd" class="secondary-btn">💾 Guardar MOTD</button>
+                            </div>
+                            <div style="display:flex; gap:8px; align-items:center;">
+                                <label style="color:#cdd6f4; font-size:0.85em;">Puerto:</label>
+                                <input type="number" id="port-input" placeholder="25565"
+                                    style="width:100px; padding:8px;">
+                                <button id="btn-set-port" class="secondary-btn">💾 Guardar Puerto</button>
+                            </div>
+                        </div>
+                        <div id="log-container" class="terminal" style="height: 450px;"></div>
+                        <div style="display: flex; gap: 10px; margin-top: 10px;">
+                            <input type="text" id="console-cmd-input"
+                                placeholder="Comando (ej: say hola, list, op Steve)"
+                                style="flex: 1; padding: 8px; background: #1e1e2e; color: #cdd6f4; border: 1px solid #45475a; border-radius: 4px;">
+                            <button id="btn-console-send" class="primary-btn"
+                                style="background: #a6e3a1; color: #11111b;">Enviar</button>
+                        </div>
+                    </div>
+
+                    <div id="tab-packwiz" class="tab-pane hidden">
+
+                        <!-- GESTIÓN DE MODS -->
+                        <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 20px; margin-bottom: 20px;">
+
+                            <!-- AÑADIR MOD (MODRINTH / CF) -->
+                            <div style="background: #313244; padding: 20px; border-radius: 8px;">
+                                <h3 style="margin-top:0; color: #a6e3a1;">➕ Buscar / Añadir</h3>
+                                <p style="color: #cdd6f4; font-size: 0.85em; margin-bottom: 10px;">URL o Nombre</p>
+                                <div style="display: flex; gap: 10px; margin-bottom: 8px;">
+                                    <input type="text" id="pw-add-input"
+                                        placeholder="Ej: sodium o link directo (CurseForge)"
+                                        style="flex: 1; padding: 8px;">
+                                    <button id="btn-pw-add" class="primary-btn"
+                                        style="background: #a6e3a1; color: #11111b;">Añadir</button>
+                                </div>
+                                <label style="font-size: 0.8em; color: #a6adc8;">Destino</label>
+                                <select id="pw-add-category" style="width:100%; padding:8px; margin-top:4px;">
+                                    <option value="auto">🤖 Automático (detectar tipo)</option>
+                                    <option value="mods">📦 Mods</option>
+                                    <option value="resourcepacks">🎨 Resourcepacks</option>
+                                    <option value="shaderpacks">🔮 Shaderpacks</option>
+                                    <option value="config">⚙️ Config</option>
+                                    <option value="root">📄 Raíz</option>
+                                    <option value="custom">✏️ Carpeta personalizada...</option>
+                                </select>
+                                <input type="text" id="pw-add-category-custom" placeholder="nombre-de-carpeta"
+                                    class="hidden" style="width:100%; padding:8px; margin-top:6px;">
+                                <p style="color:#6c7086; font-size:0.75em; margin: 8px 0 0;">
+                                    "Automático" deja que packwiz detecte mods/resourcepacks/shaders vía
+                                    Modrinth/CurseForge.
+                                    Para links directos (no Modrinth/CurseForge) o si querés forzar el destino, elegilo
+                                    acá.
+                                </p>
+                            </div>
+
+                            <!-- ELIMINAR MOD -->
+                            <div style="background: #313244; padding: 20px; border-radius: 8px;">
+                                <h3 style="margin-top:0; color: #f38ba8;">🗑️ Mover a la papelera</h3>
+                                <p style="color: #cdd6f4; font-size: 0.85em; margin-bottom: 10px;">Nombre exacto</p>
+                                <div style="display: flex; gap: 10px;">
+                                    <input type="text" id="pw-remove-input" placeholder="Ej: sodium"
+                                        style="flex: 1; padding: 8px;">
+                                    <button id="btn-pw-remove" class="primary-btn"
+                                        style="background: #f38ba8; color: #11111b;">Mover a la papelera</button>
+                                </div>
+                            </div>
+
+                            <!-- AÑADIR MOD CUSTOM (NUEVO) -->
+                            <div style="background: #313244; padding: 20px; border-radius: 8px;">
+                                <h3 style="margin-top:0; color: #f9e2af;">⬆️ Subir Custom</h3>
+                                <p style="color: #cdd6f4; font-size: 0.85em; margin-bottom: 10px;">Sube un .jar/.zip
+                                    manual</p>
+                                <div style="display: flex; gap: 10px; margin-bottom: 8px;">
+                                    <input type="file" id="pw-upload-custom" accept=".jar,.zip"
+                                        style="flex: 1; padding: 8px; color: #cdd6f4; background: #1e1e2e; border: 1px solid #45475a; border-radius: 4px;">
+                                    <button id="btn-pw-upload-custom" class="primary-btn"
+                                        style="background: #f9e2af; color: #11111b;">Subir</button>
+                                </div>
+                                <label style="font-size: 0.8em; color: #a6adc8;">Carpeta</label>
+                                <select id="pw-upload-custom-category" style="width:100%; padding:8px; margin-top:4px;">
+                                    <option value="mods">📦 Mods</option>
+                                    <option value="resourcepacks">🎨 Resourcepacks</option>
+                                    <option value="shaderpacks">🔮 Shaderpacks</option>
+                                    <option value="config">⚙️ Config</option>
+                                    <option value="root">📄 Raíz</option>
+                                    <option value="custom">✏️ Carpeta personalizada...</option>
+                                </select>
+                                <input type="text" id="pw-upload-custom-category-custom" placeholder="nombre-de-carpeta"
+                                    class="hidden" style="width:100%; padding:8px; margin-top:6px;">
+                            </div>
+                        </div>
+
+                        <!-- PUBLICAR AL SERVIDOR -->
+
+                        <div
+                            style="background: #313244; padding: 20px; border-radius: 8px; border: 1px solid #94e2d5; margin-bottom: 20px;">
+                            <h3 style="margin-top:0; color: #94e2d5;">⬇️ Sincronizar Solo con Este Servidor</h3>
+                            <p style="color: #cdd6f4; font-size: 0.85em; margin-bottom: 10px;">
+                                Actualiza los mods/plugins del pack directamente en <b>este</b> servidor (ideal para
+                                plugins de Paper
+                                u otras cosas que el cliente no necesita). <b>No publica nada para los clientes</b> ni
+                                toca el modpack público.
+                            </p>
+                            <button id="btn-pw-sync-server" class="primary-btn"
+                                style="background: #94e2d5; color: #11111b; width: 100%;">
+                                Sincronizar con el Servidor
+                            </button>
+                        </div>
+                        <div
+                            style="background: #313244; padding: 20px; border-radius: 8px; border: 1px solid #cba6f7; margin-bottom: 20px;">
+                            <h3 style="margin-top:0; color: #cba6f7;">🚀 Publicar en Web (VPS)</h3>
+                            <p style="color: #cdd6f4; font-size: 0.85em; margin-bottom: 10px;">Nombre de la carpeta
+                                (Ej: lumineria_1_21)</p>
+                            <div style="display: flex; gap: 10px;">
+                                <input type="text" id="pw-publish-input" placeholder="lumineria_1_21"
+                                    style="flex: 1; padding: 8px;">
+                                <button id="btn-pw-publish" class="primary-btn"
+                                    style="background: #cba6f7; color: #11111b;">¡Publicar!</button>
+                                <button id="btn-pw-unpublish" class="secondary-btn"
+                                    style="color: #f38ba8; border-color: #f38ba8;">🗑 Quitar</button>
+                            </div>
+                            <label style="font-size: 0.8em; color: #a6adc8; margin-top: 10px; display: block;">
+                                Imagen de portada (opcional — si no subís una nueva, se conserva la anterior)
+                            </label>
+                            <input type="file" id="pw-publish-image" accept="image/png,image/jpeg,image/webp"
+                                style="margin-top: 5px; color: #cdd6f4;">
+
+                            <label for="pw-publish-featured"
+                                style="font-size: 0.85em; color: #cdd6f4; margin-top: 12px; display: flex; align-items: center; gap: 8px;">
+                                <input type="checkbox" id="pw-publish-featured">
+                                Pack destacado de "Jugar ahora" (solo uno; reemplaza al anterior)
+                            </label>
+                            <div style="display: flex; gap: 10px; margin-top: 8px;">
+                                <input type="text" id="pw-publish-server-address" aria-label="Dirección del servidor"
+                                    placeholder="mc.lumineria.org (servidor, opcional)" style="flex: 1; padding: 8px;">
+                                <input type="number" id="pw-publish-server-port" aria-label="Puerto del servidor"
+                                    placeholder="25565" min="1" max="65535" style="width: 100px; padding: 8px;">
+                            </div>
+                        </div>
+
+                        <!-- 👇 LISTADO DINÁMICO DE MODS INSTALADOS 👇 -->
+                        <div style="margin-top: 20px; background: #313244; padding: 20px; border-radius: 8px;">
+                            <h3
+                                style="margin-top:0; color: #cba6f7; display: flex; justify-content: space-between; align-items: center;">
+                                📦 Mods Instalados en este Pack
+                                <button id="btn-pw-refresh-list" class="secondary-btn"
+                                    style="font-size: 0.8rem; padding: 5px 10px;">↻ Recargar Lista</button>
+                            </h3>
+                            <div id="pw-category-filters" style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;"></div>
+                            <div id="pw-mods-list-container"
+                                style="max-height: 250px; overflow-y: auto; background: #1e1e2e; padding: 10px; border-radius: 5px; border: 1px solid #45475a;">
+                                <p style="color: #6c7086; text-align: center; margin: 20px 0;">Cargando listado de
+                                    mods...</p>
+                            </div>
+                        </div>
+                        <div
+                            style="margin-top: 20px; background: #1e1e2e; border: 1px solid #45475a; border-radius: 8px; padding: 10px;">
+                            <div
+                                style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #313244; padding-bottom: 5px; margin-bottom: 10px;">
+                                <span style="color: #a6adc8; font-size: 0.85em; font-weight: bold;">Terminal de
+                                    Packwiz</span>
+                                <button id="btn-clear-pw-console"
+                                    style="background: none; border: none; color: #f38ba8; cursor: pointer; font-size: 0.85em;">Limpiar</button>
+                            </div>
+                            <div id="packwiz-console" class="terminal"
+                                style="height: 150px; font-size: 0.85em; color: #a6e3a1; overflow-y: auto; white-space: pre-wrap;">
+                                Esperando comandos...</div>
+                        </div>
+                    </div>
+
+                    <div id="tab-velocity-plugins" class="tab-pane hidden">
+                        <div
+                            style="background: #313244; padding: 20px; border-radius: 8px; margin-bottom: 20px; border: 1px solid #45475a;">
+                            <h3 style="margin-top:0; color:#a6adc8;">ℹ️ Cómo funciona esto</h3>
+                            <p style="color:#cdd6f4; font-size:0.85em; margin:0;">
+                                Esta sección descarga plugins directo desde Modrinth/GitHub/URL, sin pasar por Packwiz —
+                                ideal para plugins que no necesitás distribuir a los clientes. Se descargan
+                                automáticamente
+                                <strong>la próxima vez que el servidor arranque o se reinicie</strong>.
+                                En Paper/Folia convive con Packwiz (para mods de cliente, resourcepacks, o si preferís
+                                publicar modpack).
+                            </p>
+                        </div>
+
+                        <div style="background: #313244; padding: 20px; border-radius: 8px; margin-bottom: 15px;">
+                            <label style="font-size: 0.85em; color:#cdd6f4;">Versión de Minecraft de referencia
+                                (opcional, para filtrar compatibilidad en Modrinth)</label>
+                            <div style="display:flex; gap:10px; margin-top:8px;">
+                                <input type="text" id="vp-mc-version-hint" placeholder="Ej: 1.21.1"
+                                    style="flex:1; padding:8px;">
+                                <button id="btn-vp-save-mc-hint" class="secondary-btn">Guardar</button>
+                            </div>
+                            <p style="color:#6c7086; font-size:0.75em; margin: 8px 0 0;">
+                                Velocity no tiene "versión de Minecraft" propia. Esto le pasa una referencia opcional al
+                                buscador
+                                de Modrinth para plugins que filtran por versión de juego. Dejalo vacío si no hace
+                                falta.
+                            </p>
+                        </div>
+
+                        <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 20px; margin-bottom: 20px;">
+                            <div style="background: #313244; padding: 20px; border-radius: 8px;">
+                                <h3 style="margin-top:0; color: #a6e3a1;">🟢 Modrinth</h3>
+                                <p style="color: #cdd6f4; font-size: 0.8em;">Slug o ID del proyecto (ej: luckperms)</p>
+                                <div style="display:flex; gap:8px;">
+                                    <input type="text" id="vp-add-modrinth" placeholder="luckperms"
+                                        style="flex:1; padding:8px;">
+                                    <button id="btn-vp-add-modrinth" class="primary-btn"
+                                        style="background:#a6e3a1; color:#11111b;">+</button>
+                                </div>
+                            </div>
+                            <div style="background: #313244; padding: 20px; border-radius: 8px;">
+                                <h3 style="margin-top:0; color: #89b4fa;">🐙 GitHub Releases</h3>
+                                <p style="color: #cdd6f4; font-size: 0.8em;">autor/repositorio</p>
+                                <div style="display:flex; gap:8px;">
+                                    <input type="text" id="vp-add-github" placeholder="autor/repo"
+                                        style="flex:1; padding:8px;">
+                                    <button id="btn-vp-add-github" class="primary-btn"
+                                        style="background:#89b4fa; color:#11111b;">+</button>
+                                </div>
+                            </div>
+                            <div style="background: #313244; padding: 20px; border-radius: 8px;">
+                                <h3 style="margin-top:0; color: #fab387;">🔗 URL Directa</h3>
+                                <p style="color: #cdd6f4; font-size: 0.8em;">Link terminado en .jar</p>
+                                <div style="display:flex; gap:8px;">
+                                    <input type="text" id="vp-add-direct" placeholder="https://.../plugin.jar"
+                                        style="flex:1; padding:8px;">
+                                    <button id="btn-vp-add-direct" class="primary-btn"
+                                        style="background:#fab387; color:#11111b;">+</button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div style="background: #313244; padding: 20px; border-radius: 8px;">
+                            <h3
+                                style="margin-top:0; color: #cba6f7; display:flex; justify-content:space-between; align-items:center;">
+                                🔌 Plugins Configurados
+                                <button id="btn-vp-refresh" class="secondary-btn"
+                                    style="font-size:0.8rem; padding:5px 10px;">↻ Recargar</button>
+                            </h3>
+                            <div id="vp-plugins-list"
+                                style="max-height: 350px; overflow-y: auto; background:#1e1e2e; padding:10px; border-radius:5px; border:1px solid #45475a;">
+                                <p style="color:#6c7086; text-align:center; margin:20px 0;">Cargando...</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="tab-updates" class="tab-pane hidden">
+                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 20px;">
+                            <div class="server-only"
+                                style="background: #313244; padding: 20px; border-radius: 8px; border: 1px solid #89b4fa;">
+                                <h3 style="margin-top:0; color: #89b4fa;">🔧 Actualizar Compilado (Motor)</h3>
+                                <p style="color: #cdd6f4; font-size: 0.85em; margin-bottom: 15px;">
+                                    Descarga la última compilación estable del motor (jar) para la versión de Minecraft
+                                    configurada. Detiene y reinicia el servidor si estaba corriendo. No toca mods ni
+                                    plugins.
+                                </p>
+                                <button id="btn-update-engine" class="primary-btn"
+                                    style="background:#89b4fa; color:#11111b; width:100%;">Actualizar Solo el
+                                    Jar</button>
+                                <button id="btn-repair-engine" class="secondary-btn"
+                                    style="width:100%; margin-top:8px; border-color:#fab387; color:#fab387;">🔧 Reparar
+                                    (Reinstalar igual)</button>
+                            </div>
+                            <div id="card-update-mods-packwiz"
+                                style="background: #313244; padding: 20px; border-radius: 8px; border: 1px solid #cba6f7;">
+                                <h3 style="margin-top:0; color: #cba6f7;">📦 Actualizar Mods (Packwiz)</h3>
+                                <p style="color: #cdd6f4; font-size: 0.85em; margin-bottom: 15px;">
+                                    Busca versiones más nuevas de todos los mods/plugins del pack y sincroniza los
+                                    archivos
+                                    actualizados al servidor. No toca el jar del motor.
+                                </p>
+                                <button id="btn-update-mods" class="primary-btn"
+                                    style="background:#cba6f7; color:#11111b; width:100%;">Actualizar Solo los
+                                    Mods</button>
+                            </div>
+                            <div id="card-update-plugins-velocity" class="hidden"
+                                style="background: #313244; padding: 20px; border-radius: 8px; border: 1px solid #cba6f7;">
+                                <h3 style="margin-top:0; color: #cba6f7;">🔌 Actualizar Plugins (Velocity)</h3>
+                                <p style="color: #cdd6f4; font-size: 0.85em; margin-bottom: 15px;">
+                                    Vuelve a chequear Modrinth/GitHub/enlaces directos y descarga versiones nuevas.
+                                    Detiene y reinicia el servidor si estaba corriendo.
+                                </p>
+                                <button id="btn-update-velocity-plugins" class="primary-btn"
+                                    style="background:#cba6f7; color:#11111b; width:100%;">Actualizar Plugins
+                                    Ahora</button>
+                            </div>
+                        </div>
+
+                        <div class="server-only"
+                            style="background: #313244; padding: 20px; border-radius: 8px; border: 1px solid #45475a; margin-bottom: 20px;">
+                            <h3 style="margin-top:0; color: #a6e3a1;">🔄 Actualizar Todo</h3>
+                            <p style="color: #cdd6f4; font-size: 0.85em; margin-bottom: 15px;">
+                                Hace las dos cosas en un solo paso: mods/plugins primero, motor después.
+                            </p>
+                            <button id="btn-update-all" class="primary-btn"
+                                style="background:#a6e3a1; color:#11111b; width:100%;">Actualizar Todo</button>
+                        </div>
+
+                        <div style="background: #1e1e2e; border: 1px solid #45475a; border-radius: 8px; padding: 10px;">
+                            <div
+                                style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #313244; padding-bottom: 5px; margin-bottom: 10px;">
+                                <span style="color: #a6adc8; font-size: 0.85em; font-weight: bold;">Registro de
+                                    Actualizaciones</span>
+                                <button id="btn-clear-update-console"
+                                    style="background: none; border: none; color: #f38ba8; cursor: pointer; font-size: 0.85em;">Limpiar</button>
+                            </div>
+                            <div id="update-console" class="terminal"
+                                style="height: 300px; font-size: 0.85em; color: #a6e3a1; overflow-y: auto; white-space: pre-wrap;">
+                                Esperando actualizaciones...</div>
+                        </div>
+                    </div>
+
+                    <div id="tab-config" class="tab-pane hidden">
+                        <div style="display: flex; gap: 10px; margin-bottom: 15px;">
+                            <button id="btn-explorer-packwiz" class="tab-btn active" style="border-radius: 6px;">📦
+                                Modpack (Packwiz)</button>
+                            <button id="btn-explorer-server" class="tab-btn" style="border-radius: 6px;">🗄️ Carpeta del
+                                Servidor</button>
+                        </div>
+
+                        <!-- EXPLORADOR: MODPACK -->
+                        <div id="explorer-panel-packwiz" style="display: flex; gap: 20px; height: 450px;">
+                            <div
+                                style="flex: 1; background: #1e1e2e; border: 1px solid #45475a; border-radius: 8px; padding: 10px; overflow-y: auto;">
+                                <div
+                                    style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #313244; padding-bottom: 5px; margin-bottom: 10px;">
+                                    <h4 style="margin: 0; color: #a6adc8;">🗂️ Archivos de Packwiz</h4>
+                                    <button id="btn-pw-refresh-tree"
+                                        style="background: none; border: none; color: #89b4fa; cursor: pointer; font-size: 1rem;">↻</button>
+                                </div>
+                                <div id="pw-file-tree" style="font-size: 0.9em; user-select: none;">
+                                    <p style="color: #6c7086; text-align: center;">Cargando árbol...</p>
+                                </div>
+                            </div>
+
+                            <div
+                                style="flex: 1; background: #313244; border-radius: 8px; padding: 20px; display: flex; flex-direction: column;">
+                                <div
+                                    style="background: #1e1e2e; padding: 8px; border-radius: 4px; border: 1px solid #89b4fa; margin-bottom: 15px;">
+                                    <strong id="pw-selected-path" style="color: #a6e3a1; font-family: monospace;">/
+                                        (Raíz)</strong>
+                                </div>
+
+                                <div id="pw-folder-panel" style="display: flex; flex-direction: column; flex: 1;">
+                                    <h3 style="margin-top:0; color: #89b4fa;">📁 Gestión de Carpeta</h3>
+                                    <label style="font-size: 0.8em; color: #a6adc8; margin-bottom: 5px;">Selecciona
+                                        múltiples archivos para subir aquí:</label>
+                                    <input type="file" id="pw-upload-input" multiple
+                                        accept=".jar,.zip,.toml,.json,.conf,.txt,.properties"
+                                        style="color: #cdd6f4; padding: 10px; background: #1e1e2e; border-radius: 4px; border: 1px solid #45475a; margin-bottom: 10px;">
+                                    <button id="btn-pw-upload" class="primary-btn"
+                                        style="background: #89b4fa; color: #11111b; width: 100%; margin-bottom: 15px;">Subir
+                                        a esta carpeta</button>
+                                    <div style="display: flex; gap: 10px; margin-top: auto;">
+                                        <button id="btn-pw-create-dir" class="secondary-btn"
+                                            style="flex: 1; border-color: #a6e3a1; color: #a6e3a1;">+ Nueva
+                                            Carpeta</button>
+                                        <button id="btn-pw-delete-dir" class="secondary-btn hidden"
+                                            style="flex: 1; border-color: #f38ba8; color: #f38ba8;">🗑 Carpeta a la
+                                            papelera</button>
+                                    </div>
+                                </div>
+
+                                <div id="pw-file-panel" class="hidden"
+                                    style="display: flex; flex-direction: column; flex: 1;">
+                                    <h3 style="margin-top:0; color: #f9e2af;">📄 Editor de Archivo</h3>
+                                    <textarea id="pw-file-editor" spellcheck="false"
+                                        style="flex: 1; background: #1e1e2e; color: #cdd6f4; border: 1px solid #45475a; border-radius: 4px; padding: 10px; font-family: monospace; resize: none; margin-bottom: 10px;"></textarea>
+                                    <div style="display: flex; gap: 10px;">
+                                        <button id="btn-pw-save-file" class="primary-btn"
+                                            style="flex: 1; background: #a6e3a1; color: #11111b;">Guardar
+                                            Cambios</button>
+                                        <button id="btn-pw-delete-file" class="secondary-btn"
+                                            style="color: #f38ba8; border-color: #f38ba8;">🗑 Mover a la papelera</button>
+                                    </div>
+                                </div>
+
+                                <div style="border-top: 1px solid #45475a; padding-top: 15px; margin-top: 15px;">
+                                    <button id="btn-pw-publish-quick" class="primary-btn"
+                                        style="background: #cba6f7; color: #11111b; width: 100%;">🚀 Sincronizar
+                                        Modpack</button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- EXPLORADOR: CARPETA DEL SERVIDOR -->
+                        <div id="explorer-panel-server" class="hidden" style="display: flex; gap: 20px; height: 450px;">
+                            <div
+                                style="flex: 1; background: #1e1e2e; border: 1px solid #45475a; border-radius: 8px; padding: 10px; overflow-y: auto;">
+                                <div
+                                    style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #313244; padding-bottom: 5px; margin-bottom: 10px;">
+                                    <h4 style="margin: 0; color: #a6adc8;">🗄️ Archivos del Servidor</h4>
+                                    <button id="btn-sv-refresh-tree"
+                                        style="background: none; border: none; color: #89b4fa; cursor: pointer; font-size: 1rem;">↻</button>
+                                </div>
+                                <p style="color: #6c7086; font-size: 0.8em; margin: 0 0 10px;">No se muestran
+                                    <code>packwiz/</code>, <code>libraries/</code> ni <code>cache/</code> (se gestionan
+                                    aparte o son muy pesadas).
+                                </p>
+                                <div id="sv-file-tree" style="font-size: 0.9em; user-select: none;">
+                                    <p style="color: #6c7086; text-align: center;">Cargando árbol...</p>
+                                </div>
+                            </div>
+
+                            <div
+                                style="flex: 1; background: #313244; border-radius: 8px; padding: 20px; display: flex; flex-direction: column;">
+                                <div
+                                    style="background: #1e1e2e; padding: 8px; border-radius: 4px; border: 1px solid #fab387; margin-bottom: 15px;">
+                                    <strong id="sv-selected-path" style="color: #a6e3a1; font-family: monospace;">/
+                                        (Raíz)</strong>
+                                </div>
+
+                                <div id="sv-folder-panel" style="display: flex; flex-direction: column; flex: 1;">
+                                    <h3 style="margin-top:0; color: #fab387;">📁 Gestión de Carpeta</h3>
+                                    <p style="color: #f38ba8; font-size: 0.8em;">⚠️ Editar/borrar archivos acá puede
+                                        romper el servidor. Detenelo antes de tocar el jar o
+                                        <code>server.properties</code> en caliente.
+                                    </p>
+                                    <label style="font-size: 0.8em; color: #a6adc8; margin-bottom: 5px;">Selecciona
+                                        múltiples archivos para subir aquí:</label>
+                                    <input type="file" id="sv-upload-input" multiple
+                                        style="color: #cdd6f4; padding: 10px; background: #1e1e2e; border-radius: 4px; border: 1px solid #45475a; margin-bottom: 10px;">
+                                    <button id="btn-sv-upload" class="primary-btn"
+                                        style="background: #fab387; color: #11111b; width: 100%; margin-bottom: 15px;">Subir
+                                        a esta carpeta</button>
+                                    <div style="display: flex; gap: 10px; margin-top: auto;">
+                                        <button id="btn-sv-create-dir" class="secondary-btn"
+                                            style="flex: 1; border-color: #a6e3a1; color: #a6e3a1;">+ Nueva
+                                            Carpeta</button>
+                                        <button id="btn-sv-delete-dir" class="secondary-btn hidden"
+                                            style="flex: 1; border-color: #f38ba8; color: #f38ba8;">🗑 Carpeta a la
+                                            papelera</button>
+                                    </div>
+                                </div>
+
+                                <div id="sv-file-panel" class="hidden"
+                                    style="display: flex; flex-direction: column; flex: 1;">
+                                    <h3 style="margin-top:0; color: #f9e2af;">📄 Editor de Archivo</h3>
+                                    <textarea id="sv-file-editor" spellcheck="false"
+                                        style="flex: 1; background: #1e1e2e; color: #cdd6f4; border: 1px solid #45475a; border-radius: 4px; padding: 10px; font-family: monospace; resize: none; margin-bottom: 10px;"></textarea>
+                                    <div style="display: flex; gap: 10px;">
+                                        <button id="btn-sv-save-file" class="primary-btn"
+                                            style="flex: 1; background: #a6e3a1; color: #11111b;">Guardar
+                                            Cambios</button>
+                                        <button id="btn-sv-delete-file" class="secondary-btn"
+                                            style="color: #f38ba8; border-color: #f38ba8;">🗑 Mover a la papelera</button>
+                                    </div>
+                                </div>
+
+                                <div style="border-top: 1px solid #45475a; padding-top: 15px; margin-top: 15px;">
+                                    <button id="btn-sv-open-os" class="secondary-btn" style="width: 100%;">📂 Abrir en
+                                        el Explorador del SO</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- MODAL DE CREACIÓN -->
+    <div id="creator-modal" class="modal hidden">
+        <div class="modal-content" role="dialog" aria-modal="true" aria-labelledby="creator-title">
+            <h2 id="creator-title">Crear Nuevo Servidor</h2>
+
+            <label for="new-name">Nombre del Servidor</label>
+            <input type="text" id="new-name" placeholder="smp-mods" />
+
+            <label for="new-type">Motor</label>
+            <select id="new-type">
+                <option value="paper">PaperMC (Spigot/Paper)</option>
+                <option value="folia">Folia (multihilo)</option>
+                <option value="velocity">Velocity Proxy</option>
+                <option value="fabric">Fabric</option>
+                <option value="neoforge">NeoForge</option>
+                <option value="forge">Forge</option>
+            </select>
+
+            <label id="version-lbl" for="new-version">Versión de Minecraft</label>
+            <select id="new-version">
+                <option value="1.21.1">1.21.1</option>
+            </select>
+
+            <label id="loader-lbl" for="new-loader" style="display:none;">Versión del Cargador (Loader)</label>
+            <select id="new-loader" style="display:none;"></select>
+
+            <h3 style="margin-top: 15px;">Parámetros Extras</h3>
+            <label for="new-runtime">Cómo se ejecuta</label>
+            <select id="new-runtime">
+                <option value="container">Contenedor (podman/docker)</option>
+                <option value="process">Java directo (sin contenedores)</option>
+                <option value="pack_only">Solo pack (el servidor está en otro sitio)</option>
+            </select>
+
+            <label for="new-port">Puerto del Servidor</label>
+            <input type="number" id="new-port" value="25565" />
+
+            <label for="new-min-ram">RAM Mínima / Máxima</label>
+            <div style="display: flex; gap: 10px;">
+                <input type="text" id="new-min-ram" value="1G" />
+                <input type="text" id="new-max-ram" value="4G" />
+            </div>
+
+            <label style="display: block; margin-top: 10px;">
+                <input type="checkbox" id="new-online-mode" /> Online Mode (Cuentas Premium)
+            </label>
+
+            <div style="margin-top: 20px; display: flex; gap: 10px;">
+                <button id="btn-submit-create" class="primary-btn" style="flex: 1;">Crear e Instalar</button>
+                <button id="btn-cancel-create" class="secondary-btn"
+                    style="background-color: #f38ba8;">Cancelar</button>
+            </div>
+        </div>
+    </div>
+    <div id="confirm-modal" class="modal hidden">
+        <div class="modal-content" role="alertdialog" aria-modal="true" aria-labelledby="confirm-modal-title"
+            aria-describedby="confirm-modal-message">
+            <h2 id="confirm-modal-title">Confirmar acción</h2>
+            <p id="confirm-modal-message" style="white-space: pre-line; color: #cdd6f4;"></p>
+            <div style="margin-top: 20px; display: flex; gap: 10px;">
+                <button id="btn-confirm-yes" class="danger-btn" style="flex:1;">Continuar</button>
+                <button id="btn-confirm-no" class="secondary-btn" style="flex:1;">Cancelar</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="prompt-modal" class="modal hidden">
+        <div class="modal-content" role="dialog" aria-modal="true" aria-labelledby="prompt-modal-title">
+            <h2 id="prompt-modal-title">Escribe un valor</h2>
+            <label id="prompt-modal-message" for="prompt-input" style="white-space: pre-line;"></label>
+            <input type="text" id="prompt-input" autocomplete="off" />
+            <div style="margin-top: 20px; display: flex; gap: 10px;">
+                <button id="btn-prompt-ok" class="primary-btn" style="flex:1;">Aceptar</button>
+                <button id="btn-prompt-cancel" class="secondary-btn" style="flex:1;">Cancelar</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="toast-container" aria-live="polite" aria-atomic="false"></div>
+
+    <div id="publish-settings-modal" class="modal hidden">
+        <div class="modal-content" role="dialog" aria-modal="true" aria-labelledby="ps-title">
+            <h2 id="ps-title">Configuración de Publicación (VPS)</h2>
+            <label for="ps-ssh-host">Host SSH (vacío = Local, este equipo publica en su propia carpeta web)</label>
+            <input type="text" id="ps-ssh-host" placeholder="usuario@ip-del-vps" />
+            <label for="ps-remote-base">Ruta base remota</label>
+            <input type="text" id="ps-remote-base" placeholder="~/lumineria" />
+
+            <label for="ps-domain">URL pública base (incluí http:// o https://; ej: https://miservidor.duckdns.org)</label>
+            <input type="text" id="ps-domain" placeholder="https://miservidor.duckdns.org" />
+
+            <div id="ps-local-web">
+                <label for="ps-public-bind">Local: servir la web desde este equipo en (vacío = no servir; ej: 0.0.0.0:8443)</label>
+                <input type="text" id="ps-public-bind" placeholder="0.0.0.0:8443" />
+                <label for="ps-acme-domain">Local: dominio para HTTPS automático (vacío = HTTP plano)</label>
+                <input type="text" id="ps-acme-domain" placeholder="lumineria.duckdns.org" />
+                <label for="ps-acme-email">Local: email para Let's Encrypt (opcional)</label>
+                <input type="text" id="ps-acme-email" placeholder="tu@correo.com" />
+                <small>Se aplica al reiniciar el agente local.</small>
+            </div>
+
+            <div style="margin-top: 20px; display:flex; gap:10px;">
+                <button id="btn-ps-save" class="primary-btn" style="flex:1;">Guardar</button>
+                <button id="btn-ps-cancel" class="secondary-btn" style="flex:1;">Cerrar</button>
+            </div>
+        </div>
+    </div>
+</body>
+
+</html>

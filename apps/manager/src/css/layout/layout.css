@@ -1,0 +1,45 @@
+/* Contenedor principal a pantalla completa */
+.launcher-container {
+    display: flex;
+    height: 100vh;
+    width: 100vw;
+    background-color: #11111b; /* Fondo oscuro base */
+    overflow: hidden;
+}
+
+/* El área de la derecha donde cambian las pantallas */
+.content {
+    flex-grow: 1;
+    padding: 40px;
+    background-color: #1e1e2e;
+    overflow-y: auto;
+    position: relative;
+}
+
+/* Aviso persistente cuando el agente no tiene podman ni docker */
+.runtime-banner {
+    background: rgba(249, 226, 175, 0.12);
+    border: 1px solid #f9e2af;
+    color: #f9e2af;
+    border-radius: 8px;
+    padding: 10px 14px;
+    margin-bottom: 20px;
+}
+
+/* Las vistas (Modo local, Grid, Detalles) */
+.view-section {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    animation: fadeIn 0.3s ease;
+}
+
+/* La clase mágica que oculta las cosas */
+.hidden {
+    display: none !important;
+}
+
+@keyframes fadeIn {
+    from { opacity: 0; transform: translateY(5px); }
+    to { opacity: 1; transform: translateY(0); }
+}

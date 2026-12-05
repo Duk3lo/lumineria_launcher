@@ -1,0 +1,40 @@
+.play-stage { display: flex; flex-direction: column; align-items: center; justify-content: center; flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 0 max(16px, env(safe-area-inset-bottom)); }
+.play-stage .hidden { display: none !important; }
+
+.play-empty { display: flex; flex-direction: column; align-items: center; gap: 16px; text-align: center; }
+.play-retry { display: inline-flex; align-items: center; gap: 8px; min-height: 48px; }
+
+.play-card {
+    display: flex; flex-direction: column; width: min(560px, 100%);
+    background: var(--glass-bg); border: 1px solid var(--border-soft);
+    border-radius: var(--radius-lg); overflow: hidden;
+    box-shadow: 0 0 40px rgba(124, 58, 237, 0.25);
+}
+.play-cover { height: clamp(140px, 28vh, 240px); background: rgba(255, 255, 255, 0.04); }
+.play-cover-img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.play-body { display: flex; flex-direction: column; gap: 12px; padding: 24px; }
+.play-body h2 { font-size: 1.6rem; letter-spacing: 1px; overflow-wrap: anywhere; }
+.play-state { color: var(--text); font-size: 1rem; }
+.play-server { color: var(--text-dim); font-size: 0.85rem; overflow-wrap: anywhere; }
+
+.play-main-btn {
+    display: flex; align-items: center; justify-content: center; gap: 12px;
+    width: 100%; min-height: 64px; font-size: 1.3rem; letter-spacing: 2px; text-transform: uppercase;
+}
+.play-main-btn.btn-kill { background: linear-gradient(45deg, #b91c1c, #db2777); }
+.play-main-btn:focus-visible, .play-retry:focus-visible { outline: 3px solid var(--secondary-glow); outline-offset: 3px; }
+.play-main-btn .icon { width: 24px; height: 24px; }
+
+.play-progress { display: flex; flex-direction: column; gap: 6px; }
+.play-progress .card-progress-bar { height: 12px; }
+.play-progress .card-progress-label { font-size: 0.85rem; }
+.play-message { min-height: 1.2em; color: var(--text-dim); font-size: 0.9rem; }
+.play-message.error { color: var(--danger); }
+
+@media (max-width: 600px) {
+    .play-body { padding: 16px; }
+    .play-main-btn { font-size: 1.15rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .play-card .card-progress-fill { transition: none; }
+}

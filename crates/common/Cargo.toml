@@ -1,0 +1,21 @@
+[package]
+name = "lumineria-common"
+version = "0.1.0"
+edition = "2021"
+
+# Lógica compartida entre el launcher y el manager. Sin dependencias de Tauri.
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+reqwest = { workspace = true, features = ["stream"] }
+tokio = { workspace = true, features = ["fs", "io-util", "rt"] }
+futures-util = { workspace = true }
+anyhow = { workspace = true }
+sha2 = { workspace = true }
+zip = "9.9"
+tar = "0.4"
+flate2 = "1.0"
+
+[dev-dependencies]
+toml = { workspace = true }
+tempfile = "3"

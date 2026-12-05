@@ -1,0 +1,53 @@
+* { margin: 0; padding: 0; box-sizing: border-box; cursor: url('../../assets/cursor.png'), auto; }
+
+body {
+    font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+    font-feature-settings: 'cv11', 'ss03';
+    background: var(--bg-dark);
+    color: var(--text);
+    height: 100vh;
+    overflow: hidden;
+}
+
+.hidden { display: none !important; }
+
+.mouse-glow {
+    position: fixed;
+    width: 10px;
+    height: 10px;
+    background: var(--primary-glow);
+    border-radius: 50%;
+    pointer-events: none;
+    filter: blur(8px);
+    opacity: 0.5;
+    z-index: 9999;
+    animation: fadeOut 0.8s forwards;
+}
+
+@keyframes fadeOut {
+    to { opacity: 0; transform: scale(2); }
+}
+
+/* Iconos (sprite local de Lucide) */
+.icon {
+    width: 1.15em; height: 1.15em; flex-shrink: 0;
+    fill: none; stroke: currentColor; stroke-width: 1.75;
+    stroke-linecap: round; stroke-linejoin: round;
+    vertical-align: -0.2em;
+    transition: color 0.2s ease, transform 0.2s ease, opacity 0.2s ease;
+}
+button:has(> .icon), .secondary-btn, .primary-btn, .game-list li {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+}
+.game-list li { display: flex; justify-content: flex-start; gap: 12px; }
+.game-list li .icon { width: 20px; height: 20px; }
+.account-avatar { display: inline-flex; align-items: center; justify-content: center; }
+.account-avatar .icon { width: 20px; height: 20px; }
+button:active > .icon { transform: scale(0.92); }
+button:hover > .icon { opacity: 1; }
+button:focus-visible, .game-list li:focus-visible {
+    outline: 2px solid var(--secondary-glow); outline-offset: 2px;
+}
+.is-busy .icon { animation: icon-spin 1s linear infinite; }
+@keyframes icon-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .is-busy .icon { animation: none; } }
