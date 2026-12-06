@@ -51,8 +51,14 @@ jobs:
         with:
           targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
+      # Caché de dependencias y de ~/.cargo/bin (donde queda tauri-cli): las siguientes releases no recompilan todo.
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.platform }}-${{ matrix.args }}
+
       - name: Install Tauri CLI
-        run: cargo install tauri-cli
+        run: command -v cargo-tauri >/dev/null 2>&1 || cargo install tauri-cli --locked
 
       - name: Build and Release Tauri app
         uses: tauri-apps/tauri-action@v0
