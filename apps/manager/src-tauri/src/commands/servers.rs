@@ -24,6 +24,8 @@ pub async fn set_publish_config_remote(
     ssh_host: Option<String>,
     remote_base: String,
     domain: String,
+    github_repo: Option<String>,
+    github_token: Option<String>,
 ) -> Result<(), ManagerError> {
     send(
         &state,
@@ -31,6 +33,8 @@ pub async fn set_publish_config_remote(
             ssh_host,
             remote_base,
             domain,
+            github_repo,
+            github_token,
         },
     )
     .await
@@ -49,6 +53,11 @@ pub async fn start_server(state: State<'_, AppState>, id: String) -> Result<(), 
 #[tauri::command]
 pub async fn stop_server(state: State<'_, AppState>, id: String) -> Result<(), ManagerError> {
     send(&state, ClientRequest::StopServer { id }).await
+}
+
+#[tauri::command]
+pub async fn kill_server(state: State<'_, AppState>, id: String) -> Result<(), ManagerError> {
+    send(&state, ClientRequest::KillServer { id }).await
 }
 
 #[tauri::command]
@@ -118,6 +127,14 @@ pub async fn publish_packwiz(
         },
     )
     .await
+}
+
+#[tauri::command]
+pub async fn verify_packwiz_dependencies(
+    state: tauri::State<'_, AppState>,
+    id: String,
+) -> Result<(), ManagerError> {
+    send(&state, ClientRequest::VerifyPackwizDependencies { id }).await
 }
 
 #[tauri::command]
@@ -238,7 +255,7 @@ pub async fn upload_mod_packwiz(
     .await
 }
 
-/// Sube los `.jar` arrastrados al pack. Se leen todos antes de enviar ninguno,
+/// Sube al pack los `.jar` y archivos de configuración arrastrados. Se leen todos antes de enviar ninguno,
 /// así un archivo inválido no deja la subida a medias.
 #[tauri::command]
 pub async fn upload_dropped_jars(
@@ -250,7 +267,7 @@ pub async fn upload_dropped_jars(
     let dropped = dropped_jars::take_dropped(&state, &paths)?;
     let mut jars = Vec::with_capacity(dropped.len());
     for path in &dropped {
-        let (filename, bytes) = dropped_jars::read_jar(path, dropped_jars::MAX_JAR_BYTES).await?;
+        let (filename, bytes) = dropped_jars::read_dropped(path).await?;
         jars.push((filename, STANDARD.encode(bytes)));
     }
     for (filename, data_base64) in jars {

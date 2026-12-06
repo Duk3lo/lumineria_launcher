@@ -70,17 +70,18 @@ export function validName(name) {
     return name.length > 0 && !/[\\/]/.test(name) && name !== '.' && name !== '..';
 }
 
-const FOLDER_KIND = { icon: '📁', label: 'Carpeta' };
-const FILE_KIND = { icon: '📄', label: 'Archivo' };
+// `icon` es el id del sprite Lucide (ver core/icons.js), no un emoji.
+const FOLDER_KIND = { icon: 'folder', label: 'Carpeta' };
+const FILE_KIND = { icon: 'file', label: 'Archivo' };
 const KINDS_BY_EXT = [
-    { exts: ['jar'], icon: '📦', label: 'Mod o plugin (.jar)' },
-    { exts: ['zip', 'tar', 'gz', '7z'], icon: '🗜️', label: 'Comprimido' },
-    { exts: ['toml', 'json', 'yml', 'yaml', 'conf', 'cfg', 'ini', 'properties'], icon: '⚙️', label: 'Configuración' },
-    { exts: ['txt', 'md', 'log'], icon: '📝', label: 'Texto' },
-    { exts: ['png', 'jpg', 'jpeg', 'webp', 'gif'], icon: '🖼️', label: 'Imagen' },
+    { exts: ['jar'], icon: 'puzzle', label: 'Mod o plugin (.jar)' },
+    { exts: ['zip', 'tar', 'gz', '7z'], icon: 'archive', label: 'Comprimido' },
+    { exts: ['toml', 'json', 'yml', 'yaml', 'conf', 'cfg', 'ini', 'properties'], icon: 'settings', label: 'Configuración' },
+    { exts: ['txt', 'md', 'log'], icon: 'file', label: 'Texto' },
+    { exts: ['png', 'jpg', 'jpeg', 'webp', 'gif'], icon: 'file', label: 'Imagen' },
 ];
 
-// Icono y etiqueta según el tipo, a partir de la extensión.
+// Icono (id Lucide) y etiqueta según el tipo, a partir de la extensión.
 export function fileKind(node) {
     if (node.is_dir) return FOLDER_KIND;
     const dot = node.name.lastIndexOf('.');

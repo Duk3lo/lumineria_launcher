@@ -20,7 +20,9 @@ const STOP_TIMEOUT: Duration = Duration::from_secs(60);
 const RING_LINES: usize = 500;
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// Consola de un servidor: últimas líneas, canal en vivo y fichero de log.
@@ -55,7 +57,10 @@ impl LogHub {
 
     fn tail(&self, n: usize) -> Vec<String> {
         let ring = lock(&self.ring);
-        ring.iter().skip(ring.len().saturating_sub(n)).cloned().collect()
+        ring.iter()
+            .skip(ring.len().saturating_sub(n))
+            .cloned()
+            .collect()
     }
 }
 
@@ -156,7 +161,10 @@ impl ProcessRuntime {
     }
 
     fn pid_file(&self, id: &str) -> PathBuf {
-        self.inner.state_dir.join("processes").join(format!("{id}.json"))
+        self.inner
+            .state_dir
+            .join("processes")
+            .join(format!("{id}.json"))
     }
 
     fn server_dir(&self, id: &str) -> PathBuf {
@@ -257,7 +265,11 @@ impl ProcessRuntime {
         };
         cmd.current_dir(&dir);
         prepend_java_to_path(&mut cmd, &java);
-        let stop = if server_type == "velocity" { "end" } else { "stop" };
+        let stop = if server_type == "velocity" {
+            "end"
+        } else {
+            "stop"
+        };
         Ok((cmd, stop))
     }
 
@@ -311,7 +323,10 @@ impl ProcessRuntime {
         if let Some(mut stdin) = child.stdin.take() {
             tokio::spawn(async move {
                 while let Some(line) = stdin_rx.recv().await {
-                    if stdin.write_all(format!("{line}\n").as_bytes()).await.is_err()
+                    if stdin
+                        .write_all(format!("{line}\n").as_bytes())
+                        .await
+                        .is_err()
                         || stdin.flush().await.is_err()
                     {
                         break;
@@ -348,7 +363,9 @@ impl ProcessRuntime {
                 Ok(s) => format!("código {}", s.code().map_or("?".into(), |c| c.to_string())),
                 Err(e) => format!("error: {e}"),
             };
-            runtime.hub(&id).emit(format!("■ El proceso terminó ({detail})"));
+            runtime
+                .hub(&id)
+                .emit(format!("■ El proceso terminó ({detail})"));
             let _ = exit_tx.send(true);
         });
         Ok(())
@@ -374,7 +391,8 @@ impl ProcessRuntime {
         let Some(proc) = self.running(id) else {
             return Ok(());
         };
-        self.hub(id).emit(format!("⏸ Deteniendo (comando '{}')...", proc.stop_command));
+        self.hub(id)
+            .emit(format!("⏸ Deteniendo (comando '{}')...", proc.stop_command));
         let _ = proc.stdin.send(proc.stop_command.to_string());
         let mut exited = proc.exited.clone();
         if wait_exit(&mut exited, self.inner.stop_timeout).await {
@@ -393,6 +411,25 @@ impl ProcessRuntime {
         }
     }
 
+    /// Mata el árbol de procesos sin esperar al cierre ordenado.
+    pub(crate) async fn kill(&self, id: &str) -> Result<(), RuntimeError> {
+        let Some(proc) = self.running(id) else {
+            return Ok(());
+        };
+        self.hub(id)
+            .emit("Forzando el cierre (kill)...".to_string());
+        kill_tree(proc.pid, true).await;
+        let mut exited = proc.exited.clone();
+        if wait_exit(&mut exited, Duration::from_secs(10)).await {
+            Ok(())
+        } else {
+            Err(RuntimeError::Other(format!(
+                "no pude matar '{id}' (pid {})",
+                proc.pid
+            )))
+        }
+    }
+
     pub(crate) async fn restart(&self, id: &str) -> Result<(), RuntimeError> {
         self.stop(id).await?;
         self.start(id).await
@@ -400,7 +437,9 @@ impl ProcessRuntime {
 
     pub(crate) async fn send_command(&self, id: &str, command: &str) -> Result<(), RuntimeError> {
         let proc = self.running(id).ok_or_else(|| {
-            RuntimeError::Other("El servidor está detenido, iníciálo antes de mandar comandos.".into())
+            RuntimeError::Other(
+                "El servidor está detenido, iníciálo antes de mandar comandos.".into(),
+            )
         })?;
         proc.stdin
             .send(command.to_string())
@@ -547,7 +586,11 @@ fn spawn_log_file(logs_dir: PathBuf) -> mpsc::UnboundedSender<String> {
             return;
         };
         while let Some(line) = rx.recv().await {
-            if file.write_all(format!("{line}\n").as_bytes()).await.is_err() {
+            if file
+                .write_all(format!("{line}\n").as_bytes())
+                .await
+                .is_err()
+            {
                 break;
             }
         }
@@ -711,7 +754,13 @@ mod tests {
         for i in 0..(RING_LINES + 10) {
             hub.emit(format!("l{i}"));
         }
-        assert_eq!(hub.tail(2), vec![format!("l{}", RING_LINES + 8), format!("l{}", RING_LINES + 9)]);
+        assert_eq!(
+            hub.tail(2),
+            vec![
+                format!("l{}", RING_LINES + 8),
+                format!("l{}", RING_LINES + 9)
+            ]
+        );
         assert_eq!(hub.tail(10_000).len(), RING_LINES);
     }
 
@@ -753,7 +802,8 @@ mod tests {
             std::fs::create_dir(root.path().join("srv")).unwrap();
             let rt = ProcessRuntime::new(root.path());
             // Un "servidor" que repite lo que recibe y sale con `stop`.
-            let script = "echo listo; while read l; do echo \"got:$l\"; [ \"$l\" = stop ] && exit 0; done";
+            let script =
+                "echo listo; while read l; do echo \"got:$l\"; [ \"$l\" = stop ] && exit 0; done";
             rt.spawn("srv", shell(script), "stop").await.unwrap();
             assert_eq!(rt.status("srv").await, ServerStatus::Running);
             assert!(rt.pid_file("srv").exists());
@@ -782,7 +832,8 @@ mod tests {
                 .unwrap()
                 .unwrap();
 
-            let log = std::fs::read_to_string(root.path().join("srv/logs/agent-console.log")).unwrap();
+            let log =
+                std::fs::read_to_string(root.path().join("srv/logs/agent-console.log")).unwrap();
             assert!(log.contains("got:hola"), "{log}");
         }
 

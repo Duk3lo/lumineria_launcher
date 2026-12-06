@@ -157,7 +157,7 @@ impl ContainerRuntime {
             .command()
             .args(["create", "--name", spec.id, "--network", "host"])
             .args(self.user_args(spec.dir))
-            .args(["-i", "-v", &volume, "--restart", "unless-stopped"])
+            .args(["-i", "-v", &volume, "--restart", "on-failure:3"])
             .arg(java_image(spec.java_major))
             .args(["sh", "/data/start.sh"])
             .stdin(Stdio::null())
@@ -177,6 +177,11 @@ impl ContainerRuntime {
 
     pub(crate) async fn stop(&self, id: &str) -> Result<(), RuntimeError> {
         self.action("stop", id).await
+    }
+
+    /// SIGKILL inmediato al contenedor.
+    pub(crate) async fn kill(&self, id: &str) -> Result<(), RuntimeError> {
+        self.action_with_timeout("kill", id, None).await
     }
 
     pub(crate) async fn restart(&self, id: &str) -> Result<(), RuntimeError> {

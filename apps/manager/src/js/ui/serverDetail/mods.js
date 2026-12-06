@@ -1,19 +1,26 @@
 import {
     addMod, removeMod, uploadMod, uploadDroppedJars, publishModpack, syncPackToServer,
-    listPackwizMods, unpublishModpack, deleteFile, changePackwizModSide,
+    listPackwizMods, verifyPackwizDependencies, unpublishModpack, deleteFile, changePackwizModSide,
 } from '../../features/actions.js';
 import { showConfirm, showPrompt } from '../confirmModal.js';
 import { toastWarning, toastError } from '../toast.js';
 import { withGuard } from '../guard.js';
 import { readFileAsBase64 } from '../../utils/readFile.js';
-import { listen } from '../../core/tauri.js';
-import { STATE } from '../../core/state.js';
+import { listen, invoke } from '../../core/tauri.js';
+import { current } from '../../core/appState.js';
 import { h } from '../../utils/dom.js';
+import { icon, iconText } from '../../core/icons.js';
 import { CONN, currentConnection } from '../connectionState.js';
+import { safeHttpsUrl } from '../../utils/safeUrl.js';
+import { initDiscover, setInstalledMods } from './discover.js';
+import { initDropZones, takeDropFolder, autoFolder, isDroppable } from './dropZones.js';
 
-const current = STATE.current;
 // Evento que emite el manager (lib.rs) cuando se suelta algo en la ventana.
 const JARS_DROPPED_EVENT = 'jars-dropped';
+
+function emptyNote(text) {
+    return h('p', { style: 'color: #6c7086; text-align: center; margin: 20px 0;' }, text);
+}
 
 // Solo con conexión y con la pestaña de mods de un servidor abierto.
 function onJarsDropped(paths, readFolder) {
@@ -23,18 +30,34 @@ function onJarsDropped(paths, readFolder) {
         && !!detail && !detail.classList.contains('hidden');
     if (!onModsTab || !current.id || currentConnection() !== CONN.CONNECTED) return;
 
-    const jars = paths.filter(p => p.toLowerCase().endsWith('.jar'));
-    if (jars.length === 0) return void toastWarning("Solo se aceptan archivos .jar.");
-    if (jars.length < paths.length) {
-        toastWarning(`Se ignoran ${paths.length - jars.length} archivo(s) que no son .jar.`);
+    const files = paths.filter(isDroppable);
+    if (files.length === 0) return void toastWarning("Solo se pueden soltar .jar, .zip y archivos de configuración (.json, .txt, .toml…).");
+    if (files.length < paths.length) {
+        toastWarning(`Se ignoran ${paths.length - files.length} archivo(s) de un tipo no admitido.`);
     }
-    const folder = readFolder();
-    if (folder === null) return;
-    uploadDroppedJars(current.id, jars, folder)
-        .catch(err => toastError(err, "No se pudieron subir los .jar"));
+    // Si se soltó sobre una sección, va a esa carpeta; si no, se elige según el tipo de archivo.
+    const zone = takeDropFolder();
+    let fallback = null;
+    if (!zone) {
+        fallback = readFolder();
+        if (fallback === null) return;
+    }
+    const byFolder = new Map();
+    for (const path of files) {
+        const name = path.split(/[\\/]/).pop();
+        const folder = zone || autoFolder(name, fallback);
+        if (!byFolder.has(folder)) byFolder.set(folder, []);
+        byFolder.get(folder).push(path);
+    }
+    (async () => {
+        for (const [folder, list] of byFolder) await uploadDroppedJars(current.id, list, folder);
+    })().catch(err => toastError(err, "No se pudieron subir los archivos"));
 }
 
 export function initModsTab() {
+    initDiscover();
+    initDropZones();
+
     const btnClearConsole = document.getElementById('btn-clear-pw-console');
     if (btnClearConsole) {
         btnClearConsole.onclick = () => {
@@ -71,7 +94,7 @@ export function initModsTab() {
                 category = custom;
             }
             await addMod(current.id, query, category);
-        }, '⏳ Añadiendo...');
+        }, 'Añadiendo...');
     }
 
     // Carpeta elegida para las subidas; null si la personalizada está vacía.
@@ -95,7 +118,7 @@ export function initModsTab() {
     if (btnUploadCustom) {
         withGuard(btnUploadCustom, async () => {
             const fileInput = document.getElementById('pw-upload-custom');
-            if (!fileInput || fileInput.files.length === 0) return void toastWarning("Selecciona un archivo .jar/.zip");
+            if (!fileInput || fileInput.files.length === 0) return void toastWarning("Selecciona un archivo para subir");
             const file = fileInput.files[0];
 
             const folder = readUploadFolder();
@@ -103,7 +126,7 @@ export function initModsTab() {
 
             await uploadMod(current.id, file.name, await readFileAsBase64(file), folder, "packwiz");
             fileInput.value = "";
-        }, '⏳ Subiendo...');
+        }, 'Subiendo...');
     }
 
     const btnRemove = document.getElementById('btn-pw-remove');
@@ -111,7 +134,7 @@ export function initModsTab() {
         withGuard(btnRemove, async () => {
             const query = document.getElementById('pw-remove-input').value.trim();
             if (query) await removeMod(current.id, query);
-        }, '⏳ Eliminando...');
+        }, 'Eliminando...');
     }
 
     const btnSyncServer = document.getElementById('btn-pw-sync-server');
@@ -123,7 +146,7 @@ export function initModsTab() {
             );
             if (!ok) return;
             await syncPackToServer(current.id);
-        }, '⏳ Sincronizando...');
+        }, 'Sincronizando...');
     }
 
     const btnQuickPublish = document.getElementById('btn-pw-publish-quick');
@@ -169,7 +192,7 @@ export function initModsTab() {
             await publishModpack(current.id, packKey, image, featured, server);
             if (file) imageInput.value = "";
             for (const el of [featuredEl, addressEl, portEl]) if (el) delete el.dataset.touched;
-        }, '⏳ Publicando...');
+        }, 'Publicando...');
         for (const id of ['pw-publish-featured', 'pw-publish-server-address', 'pw-publish-server-port']) {
             const el = document.getElementById(id);
             el?.addEventListener('input', () => { el.dataset.touched = '1'; });
@@ -186,33 +209,67 @@ export function initModsTab() {
         });
     }
 
+    const btnVerifyDeps = document.getElementById('btn-pw-verify-deps');
+    if (btnVerifyDeps) {
+        btnVerifyDeps.onclick = () => verifyPackwizDependencies(current.id);
+    }
+
     const btnRefreshMods = document.getElementById('btn-pw-refresh-list');
     if (btnRefreshMods) {
         btnRefreshMods.onclick = () => listPackwizMods(current.id);
     }
 }
 
+// `icon` es el id del sprite Lucide (ver core/icons.js).
 const CATEGORY_META = {
-    mods: { icon: '📦', label: 'Mods', color: '#cba6f7' },
-    resourcepacks: { icon: '🎨', label: 'Texturas', color: '#fab387' },
-    shaderpacks: { icon: '🔮', label: 'Shaders', color: '#f9e2af' },
-    config: { icon: '⚙️', label: 'Config', color: '#94e2d5' },
-    plugins: { icon: '🔌', label: 'Plugins', color: '#89b4fa' },
-    root: { icon: '📄', label: 'Raíz', color: '#cdd6f4' },
+    mods: { icon: 'puzzle', label: 'Mods', color: '#cba6f7' },
+    resourcepacks: { icon: 'file', label: 'Texturas', color: '#fab387' },
+    shaderpacks: { icon: 'palette', label: 'Shaders', color: '#f9e2af' },
+    config: { icon: 'settings', label: 'Config', color: '#94e2d5' },
+    plugins: { icon: 'puzzle', label: 'Plugins', color: '#89b4fa' },
+    root: { icon: 'file', label: 'Raíz', color: '#cdd6f4' },
 };
 function categoryMeta(category) {
-    return CATEGORY_META[category] || { icon: '📁', label: category, color: '#a6adc8' };
+    return CATEGORY_META[category] || { icon: 'folder', label: category, color: '#a6adc8' };
 }
 let pwActiveFilter = 'all';
+
+// Hosts a los que se permite abrir enlaces desde la lista de mods, y CDN de iconos.
+const EXTERNAL_HOSTS = ['modrinth.com', 'www.curseforge.com', 'github.com'];
+const ICON_HOSTS = ['cdn.modrinth.com'];
+
+function openExternalLink(raw) {
+    const url = safeHttpsUrl(raw, EXTERNAL_HOSTS);
+    if (!url) return void toastWarning("Enlace no permitido.");
+    invoke('plugin:shell|open', { path: url })
+        .catch(err => toastError(err, "No se pudo abrir el enlace"));
+}
+
+// Icono del mod (32x32). Si no hay URL válida o la carga falla, muestra el icono de respaldo.
+function modIconNode(mod) {
+    const fallback = () => h('span', {
+        className: 'pw-mod-icon pw-mod-icon--fallback', 'aria-hidden': 'true',
+    }, icon('puzzle', { size: 18 }));
+
+    const src = safeHttpsUrl(mod.icon_url, ICON_HOSTS);
+    if (!src) return fallback();
+    const img = h('img', {
+        className: 'pw-mod-icon', src, width: 32, height: 32, alt: '',
+        loading: 'lazy', referrerpolicy: 'no-referrer',
+    });
+    img.onerror = () => img.replaceWith(fallback());
+    return img;
+}
 
 export function renderPackwizMods(mods) {
     const container = document.getElementById('pw-mods-list-container');
     const filterBar = document.getElementById('pw-category-filters');
     if (!container) return;
+    setInstalledMods(mods);
 
     if (!mods || mods.length === 0) {
-        if (filterBar) filterBar.innerHTML = '';
-        container.innerHTML = `<p style="color: #6c7086; text-align: center; margin: 20px 0;">No hay archivos en este pack todavía. ¡Prueba agregando uno!</p>`;
+        if (filterBar) filterBar.replaceChildren();
+        container.replaceChildren(emptyNote('No hay archivos en este pack todavía. ¡Prueba agregando uno!'));
         return;
     }
 
@@ -231,20 +288,21 @@ export function renderPackwizMods(mods) {
         for (const cat of categories) {
             const meta = categoryMeta(cat);
             const count = mods.filter(m => m.category === cat).length;
-            pills.push(pill(cat, `${meta.icon} ${meta.label} (${count})`, `background:${meta.color};color:#11111b;`));
+            pills.push(pill(cat, iconText(meta.icon, `${meta.label} (${count})`), `background:${meta.color};color:#11111b;`));
         }
         filterBar.replaceChildren(...pills);
     }
 
     const visible = pwActiveFilter === 'all' ? mods : mods.filter(m => m.category === pwActiveFilter);
     if (visible.length === 0) {
-        container.innerHTML = `<p style="color: #6c7086; text-align: center; margin: 20px 0;">Nada en esta categoría todavía.</p>`;
+        container.replaceChildren(emptyNote('Nada en esta categoría todavía.'));
         return;
     }
 
     const headStyle = 'padding: 8px;';
     const thead = h('thead', {},
         h('tr', { style: 'border-bottom: 2px solid #313244; color: #a6adc8;' },
+            h('th', { style: headStyle, 'aria-label': 'Icono' }),
             h('th', { style: headStyle }, 'Tipo'),
             h('th', { style: headStyle }, 'Nombre de Archivo / Recurso'),
             h('th', { style: `${headStyle} text-align: right;` }, 'Lado (Side)'),
@@ -284,7 +342,7 @@ function renderPackwizModRow(mod) {
         className: 'secondary-btn pw-mod-delete-btn',
         title: 'Mover a la papelera', 'aria-label': `Mover ${mod.name} a la papelera`,
         style: 'min-width:40px; min-height:32px; color:#f38ba8; border-color:#f38ba8; padding:4px 10px; font-size:0.85em;',
-    }, '🗑');
+    }, icon('trash'));
     deleteBtn.onclick = async () => {
         const ok = await showConfirm(`¿Mover '${mod.name}' a la papelera?`, 'Mover mod a la papelera', { danger: true, confirmLabel: 'Mover a la papelera' });
         if (!ok) return;
@@ -305,16 +363,24 @@ function renderPackwizModRow(mod) {
         }
     };
 
+    const websiteUrl = safeHttpsUrl(mod.website, EXTERNAL_HOSTS);
+    const linkBtn = websiteUrl ? h('button', {
+        className: 'secondary-btn pw-mod-link-btn',
+        title: 'Abrir página del mod', 'aria-label': `Abrir la página de ${mod.name}`,
+    }, icon('external-link')) : null;
+    if (linkBtn) linkBtn.onclick = () => openExternalLink(websiteUrl);
+
     const meta = categoryMeta(mod.category);
     return h('tr', { style: 'border-bottom: 1px solid #313244;' },
+        h('td', { className: 'pw-mod-icon-cell' }, modIconNode(mod)),
         h('td', { style: 'padding: 8px; font-weight: bold;' },
-            h('span', { style: `color: ${meta.color};` }, `${meta.icon} ${meta.label}`),
+            h('span', { style: `color: ${meta.color};` }, iconText(meta.icon, meta.label)),
         ),
         h('td', { style: 'padding: 8px; color: #cdd6f4;' },
             h('div', { style: 'font-weight: bold; color: #f5c2e7;' }, mod.name),
             h('div', { style: 'font-family: monospace; font-size: 0.8rem; color: #6c7086;' }, mod.filename),
         ),
         h('td', { style: 'padding: 8px; text-align: right;' }, sideSelect),
-        h('td', { style: 'padding: 8px; text-align: center;' }, deleteBtn),
+        h('td', { style: 'padding: 8px; text-align: center; white-space: nowrap;' }, linkBtn, deleteBtn),
     );
 }

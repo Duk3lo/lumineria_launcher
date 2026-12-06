@@ -9,8 +9,8 @@
     padding: calc(12px + env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) 12px max(20px, env(safe-area-inset-left));
     background: var(--glass-bg);
     border-bottom: 1px solid var(--border-soft);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
+    /* Sin backdrop-filter: bajo el cristal animado obligaba a re-desenfocar en cada fotograma. */
+    background: rgba(15, 15, 35, 0.88);
 }
 
 .logo {
@@ -53,8 +53,8 @@
     z-index: 10;
     background: var(--glass-bg);
     border-top: 1px solid var(--border-soft);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
+    /* Sin backdrop-filter: bajo el cristal animado obligaba a re-desenfocar en cada fotograma. */
+    background: rgba(15, 15, 35, 0.88);
     padding: 6px max(12px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
 }
 

@@ -181,6 +181,7 @@ async fn apply_default_sides_updates_meta_toml_and_index() {
             toml_path: "resourcepacks/pack.zip".into(),
             side: "both".into(),
             category: "resourcepacks".into(),
+            ..Default::default()
         },
         protocol::PackwizMod {
             name: "JEI".into(),
@@ -188,6 +189,7 @@ async fn apply_default_sides_updates_meta_toml_and_index() {
             toml_path: "mods/jei.pw.toml".into(),
             side: "both".into(),
             category: "mods".into(),
+            ..Default::default()
         },
     ];
     apply_default_sides(&pack, &mut files).await;
@@ -332,4 +334,13 @@ async fn delete_flow_removes_client_only_files_from_server() {
 
     assert!(!server.join("mods/jei.jar").exists());
     assert!(server.join("mods/otro.jar").exists());
+}
+
+#[test]
+fn detecta_mods_bloqueados_por_su_autor() {
+    use super::mods::is_blocked_by_author;
+    assert!(is_blocked_by_author(
+        "This mod is excluded from the CurseForge API and must be downloaded manually."
+    ));
+    assert!(!is_blocked_by_author("Failed to add project: 404"));
 }

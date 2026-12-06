@@ -5,8 +5,10 @@ use crate::gpu;
 const CANDIDATE_FILES: [&str; 2] = ["iris.properties", "oculus.properties"];
 const ENABLE_KEY: &str = "enableShaders";
 
-
-pub async fn apply_shader_gpu_policy(instance_dir: &Path, force_enabled: bool) -> Result<(), String> {
+pub async fn apply_shader_gpu_policy(
+    instance_dir: &Path,
+    force_enabled: bool,
+) -> Result<(), String> {
     if force_enabled || gpu::has_good_gpu().await {
         return Ok(());
     }
@@ -22,7 +24,9 @@ pub async fn apply_shader_gpu_policy(instance_dir: &Path, force_enabled: bool) -
 }
 
 async fn disable_shaders_in_file(path: &PathBuf) -> Result<(), String> {
-    let content = tokio::fs::read_to_string(path).await.map_err(|e| e.to_string())?;
+    let content = tokio::fs::read_to_string(path)
+        .await
+        .map_err(|e| e.to_string())?;
 
     let mut found = false;
     let mut lines: Vec<String> = content
@@ -47,9 +51,10 @@ async fn disable_shaders_in_file(path: &PathBuf) -> Result<(), String> {
     let mut new_content = lines.join("\n");
     new_content.push('\n');
 
-    tokio::fs::write(path, new_content).await.map_err(|e| e.to_string())
+    tokio::fs::write(path, new_content)
+        .await
+        .map_err(|e| e.to_string())
 }
-
 
 #[tauri::command]
 pub async fn apply_shader_gpu_policy_command(

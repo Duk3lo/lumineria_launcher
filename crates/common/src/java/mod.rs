@@ -18,7 +18,10 @@ pub fn java_major_for(mc_version: &str) -> u8 {
     let Some(minor) = parts.next().and_then(|p| p.parse::<u32>().ok()) else {
         return DEFAULT;
     };
-    let patch = parts.next().and_then(|p| p.parse::<u32>().ok()).unwrap_or(0);
+    let patch = parts
+        .next()
+        .and_then(|p| p.parse::<u32>().ok())
+        .unwrap_or(0);
     match minor {
         0..=16 => 8,
         17 => 16,

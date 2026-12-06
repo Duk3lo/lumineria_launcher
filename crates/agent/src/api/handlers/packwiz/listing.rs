@@ -162,6 +162,7 @@ pub(super) async fn collect_mods_with_sides(
             toml_path: rel_path.clone(),
             side,
             category,
+            ..Default::default()
         });
     }
 
@@ -194,10 +195,12 @@ pub(super) async fn collect_mods_with_sides(
             toml_path: rel_path.clone(),
             side,
             category,
+            ..Default::default()
         });
     }
 
     apply_default_sides(packwiz_dir, &mut files_list).await;
+    super::mod_meta::enrich(packwiz_dir, &mut files_list).await;
 
     files_list.sort_by(|a, b| {
         a.category

@@ -21,6 +21,7 @@
     <link rel="stylesheet" href="css/components/loader-picker.css">
     <link rel="stylesheet" href="css/components/instance-detail.css">
     <link rel="stylesheet" href="css/components/play-now.css">
+    <link rel="stylesheet" href="css/components/close-guard.css">
 </head>
 
 <body>
@@ -70,7 +71,9 @@
                             </div>
                             <p id="play-state" class="play-state"></p>
                             <p id="play-server" class="play-server"></p>
+                            <details id="play-mods" class="play-mods hidden"></details>
                             <button id="play-main-btn" class="primary-btn play-main-btn" type="button"></button>
+                            <button id="play-refresh-btn" class="secondary-btn play-refresh-btn" type="button" title="Buscar mods y versiones nuevas"></button>
                             <div id="play-progress" class="play-progress hidden" role="progressbar" aria-label="Progreso" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
                                 <div class="card-progress-bar"><div id="play-progress-fill" class="card-progress-fill"></div></div>
                                 <span id="play-progress-label" class="card-progress-label"></span>
@@ -85,7 +88,7 @@
                 <div class="hero">
                     <h1 id="game-title">Tus Instancias</h1>
                     <p id="game-subtitle">Selecciona una instancia y prepárate para la aventura.</p>
-                    <div id="profiles-grid" class="profiles-grid"></div>
+                    <div id="profiles-grid" class="profiles-grid instance-sections"></div>
                 </div>
                 <div class="action-panel">
                     <p id="status-text">Cargando datos...</p>
@@ -137,12 +140,41 @@
                     </div>
 
                     <div id="tab-mods" class="tab-pane hidden">
-                        <div class="mods-toolbar">
-                            <input id="mods-search-input" placeholder="Buscar mod...">
-                            <span id="mods-count-label" class="mods-count-label"></span>
+                        <div class="mods-subtabs" role="tablist">
+                            <button class="mods-subtab active" type="button" role="tab" aria-selected="true" data-mods-subtab="installed">Instalados</button>
+                            <button id="mods-subtab-discover" class="mods-subtab hidden" type="button" role="tab" aria-selected="false" data-mods-subtab="discover">Descubrir</button>
                         </div>
-                        <div id="mods-list" class="mods-list instance-mods-list">
-                            <p class="mods-empty-state">Cargando mods...</p>
+
+                        <div id="mods-panel-installed" class="mods-subpanel">
+                            <p id="mods-published-note" class="mods-published-note hidden">Instancia publicada: la gestiona Lumineria y no admite mods extra.</p>
+                            <div class="mods-toolbar">
+                                <input id="mods-search-input" placeholder="Buscar mod...">
+                                <span id="mods-count-label" class="mods-count-label"></span>
+                            </div>
+                            <div id="mods-list" class="mods-list instance-mods-list">
+                                <p class="mods-empty-state">Cargando mods...</p>
+                            </div>
+                            <section id="user-mods-section" class="user-mods-section hidden">
+                                <h4 class="user-mods-title">Añadidos por ti</h4>
+                                <div id="user-mods-list" class="mods-list"></div>
+                            </section>
+                        </div>
+
+                        <div id="mods-panel-discover" class="mods-subpanel hidden">
+                            <div class="mods-toolbar mod-browser-toolbar">
+                                <input id="modbrowser-search-input" type="search" placeholder="Buscar en Modrinth...">
+                                <select id="modbrowser-sort" class="mod-browser-sort" aria-label="Ordenar por">
+                                    <option value="downloads">Populares</option>
+                                    <option value="follows">Más seguidos</option>
+                                    <option value="newest">Recientes</option>
+                                    <option value="updated">Actualizados</option>
+                                </select>
+                            </div>
+                            <div id="modbrowser-status" class="mod-browser-status hidden"></div>
+                            <div id="modbrowser-grid" class="mod-browser-grid"></div>
+                            <div class="mod-browser-footer">
+                                <button id="modbrowser-more" class="secondary-btn hidden" type="button">Cargar más</button>
+                            </div>
                         </div>
                     </div>
 

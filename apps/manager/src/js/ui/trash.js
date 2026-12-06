@@ -1,13 +1,19 @@
 import { h } from '../utils/dom.js';
+import { STATE } from '../core/state.js';
+import { iconText } from '../core/icons.js';
 import { showConfirm } from './confirmModal.js';
 import { toast, toastError } from './toast.js';
 import { withGuard } from './guard.js';
 import { listTrash, restoreTrash, emptyTrash, deleteTrashItem } from '../features/actions.js';
 
 const KIND_LABEL = {
-    file: '📄 Archivo', folder: '📁 Carpeta', mod: '🧩 Mod', plugin: '🔌 Plugin', server: '🖥 Servidor',
+    file: { icon: 'file', label: 'Archivo' },
+    folder: { icon: 'folder', label: 'Carpeta' },
+    mod: { icon: 'puzzle', label: 'Mod' },
+    plugin: { icon: 'puzzle', label: 'Plugin' },
+    server: { icon: 'server', label: 'Servidor' },
 };
-const VIEWS = ['view-connection', 'view-grid', 'view-server-detail'];
+const VIEWS = ['view-connection', 'view-grid', 'view-server-detail', 'view-publish-settings'];
 
 let previousNav = null;
 
@@ -20,9 +26,14 @@ function formatDate(iso) {
     return Number.isNaN(date.getTime()) ? iso : date.toLocaleString();
 }
 
+// Entrada de modo (local/remoto) a la que volver al cerrar la papelera.
+function modeNav() {
+    return document.getElementById(STATE.mode === 'remote' ? 'btn-nav-remote' : 'btn-nav-local');
+}
+
 export function openTrashView() {
-    const nav = document.querySelector('.game-list li.active');
-    if (nav && nav.id !== 'btn-nav-trash') previousNav = nav;
+    const nav = document.querySelector('#btn-nav-local.active, #btn-nav-remote.active');
+    previousNav = nav ?? modeNav();
     document.querySelectorAll('.game-list li').forEach(li => li.classList.remove('active'));
     el('btn-nav-trash').classList.add('active');
     VIEWS.forEach(id => el(id).classList.add('hidden'));
@@ -82,7 +93,9 @@ function renderRow(item) {
         h('div', { style: 'flex:1; min-width:0;' },
             h('div', { style: 'font-family:monospace; color:#cdd6f4; overflow-wrap:anywhere;' }, item.original_path),
             h('div', { style: 'font-size:0.8em; color:#6c7086;' },
-                `${KIND_LABEL[item.kind] || item.kind} · ${formatDate(item.deleted_at)}`),
+                KIND_LABEL[item.kind]
+                    ? iconText(KIND_LABEL[item.kind].icon, `${KIND_LABEL[item.kind].label} · ${formatDate(item.deleted_at)}`)
+                    : `${item.kind} · ${formatDate(item.deleted_at)}`),
         ),
         restore, remove,
     );

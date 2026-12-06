@@ -5,15 +5,18 @@ use std::collections::HashMap;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
+const MISSING_CONTAINER_LOG: &str =
+    "Este servidor todavía no tiene contenedor (puede estar instalándose). Cuando termine, o con Actualizaciones > Reparar, aparecerán aquí los registros.";
+
 pub(crate) async fn subscribe_logs(
     tx: &mpsc::UnboundedSender<ServerEvent>,
     log_tasks: &mut HashMap<String, JoinHandle<()>>,
     id: String,
 ) {
-    if let Some(handle) = log_tasks.get(&id) {
-        if !handle.is_finished() {
-            return;
-        }
+    // Una nueva suscripción reenvía las últimas líneas (p. ej. los logs de cierre tras detener),
+    // así que sustituye a la anterior en vez de ignorarse.
+    if let Some(handle) = log_tasks.remove(&id) {
+        handle.abort();
     }
 
     let (line_tx, mut line_rx) = mpsc::unbounded_channel::<String>();
@@ -23,6 +26,11 @@ pub(crate) async fn subscribe_logs(
         let Ok(runtime) = runtime::for_server(&container_id).await else {
             return;
         };
+        // Sin contenedor `podman logs` solo devuelve un error técnico: se explica en claro.
+        if runtime.status(&container_id).await == protocol::ServerStatus::Missing {
+            let _ = line_tx.send(MISSING_CONTAINER_LOG.to_string());
+            return;
+        }
         let mut first = true;
         loop {
             if line_tx.is_closed() {

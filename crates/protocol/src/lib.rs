@@ -40,6 +40,9 @@ pub struct ServerInfo {
     /// Solo publica el pack: el servidor de juego está en otro sitio.
     #[serde(default)]
     pub pack_only: bool,
+    /// `server-icon.png` actual en base64 (PNG de 64x64), para las tarjetas.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -230,6 +233,10 @@ pub enum ClientRequest {
     StopServer {
         id: String,
     },
+    /// Parada forzosa e inmediata (SIGKILL): no guarda el mundo.
+    KillServer {
+        id: String,
+    },
     RestartServer {
         id: String,
     },
@@ -256,6 +263,12 @@ pub enum ClientRequest {
         ssh_host: Option<String>,
         remote_base: String,
         domain: String,
+        /// `usuario/repositorio` de GitHub Pages; `None` o vacío = sin GitHub.
+        #[serde(default)]
+        github_repo: Option<String>,
+        /// `None`/vacío = conservar el token guardado en el agente; `"-"` = borrarlo.
+        #[serde(default)]
+        github_token: Option<String>,
     },
     GetPublishConfig,
 
@@ -295,6 +308,10 @@ pub enum ClientRequest {
         pack_key: String,
     },
     ListPackwizMods {
+        id: String,
+    },
+    /// Lee las dependencias de los mods del pack e instala las que falten.
+    VerifyPackwizDependencies {
         id: String,
     },
     ChangePackwizModSide {
@@ -387,6 +404,11 @@ pub enum ServerEvent {
         ssh_host: Option<String>,
         remote_base: String,
         domain: String,
+        #[serde(default)]
+        github_repo: Option<String>,
+        /// El token nunca se devuelve: solo si hay uno guardado.
+        #[serde(default)]
+        github_token_set: bool,
     },
     InstallProgress {
         id: String,
@@ -424,13 +446,19 @@ pub enum ServerEvent {
     },
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct PackwizMod {
     pub name: String,
     pub filename: String,
     pub toml_path: String,
     pub side: String,
     pub category: String,
+    /// Icono del mod (CDN de Modrinth), si se conoce.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon_url: Option<String>,
+    /// Página del mod (Modrinth, CurseForge o el repositorio de GitHub), si se conoce.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub website: Option<String>,
 }
 
 #[cfg(test)]
@@ -546,6 +574,7 @@ mod tests {
                 command: "list".into(),
             },
             ClientRequest::StopServer { id: id() },
+            ClientRequest::KillServer { id: id() },
             ClientRequest::RestartServer { id: id() },
             ClientRequest::SyncMods { id: id() },
             ClientRequest::SubscribeLogs { id: id() },
@@ -559,6 +588,8 @@ mod tests {
                 ssh_host: Some("vps".into()),
                 remote_base: "~/l".into(),
                 domain: "https://x".into(),
+                github_repo: Some("u/r".into()),
+                github_token: None,
             },
             ClientRequest::GetPublishConfig,
             ClientRequest::CreateServer {
@@ -599,6 +630,7 @@ mod tests {
                 pack_key: "pack".into(),
             },
             ClientRequest::ListPackwizMods { id: id() },
+            ClientRequest::VerifyPackwizDependencies { id: id() },
             ClientRequest::ChangePackwizModSide {
                 id: id(),
                 toml_path: "mods/a.pw.toml".into(),
@@ -645,6 +677,7 @@ mod tests {
                     mod_source: "none".into(),
                     status: ServerStatus::Running,
                     pack_only: false,
+                    icon: None,
                 }],
             },
             ServerEvent::VelocityPluginsList {
@@ -693,6 +726,8 @@ mod tests {
                 ssh_host: None,
                 remote_base: "~/l".into(),
                 domain: "https://x".into(),
+                github_repo: Some("u/r".into()),
+                github_token_set: true,
             },
             ServerEvent::InstallProgress {
                 id: id(),
@@ -711,6 +746,7 @@ mod tests {
                     toml_path: "mods/jei.pw.toml".into(),
                     side: "both".into(),
                     category: "mods".into(),
+                    ..Default::default()
                 }],
             },
             ServerEvent::TrashList {

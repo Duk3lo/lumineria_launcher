@@ -1,0 +1,13 @@
+{
+  "kondra-creations": {
+    "title": "Kondra Creations",
+    "mc_version": "1.21.1",
+    "version_id": "fabric-0.20.1",
+    "java_version": 21,
+    "loader_name": "Fabric",
+    "loader_url": "",
+    "packwiz_url": "https://duk3lo.github.io/lumineria-packs/kondra-creations/pack.toml",
+    "image": "",
+    "featured": true
+  }
+}

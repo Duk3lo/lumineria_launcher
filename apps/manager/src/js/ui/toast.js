@@ -1,4 +1,5 @@
 import { h } from '../utils/dom.js';
+import { icon } from '../core/icons.js';
 
 const MAX_TOASTS = 4;
 
@@ -60,7 +61,8 @@ export function toast(message, kind = 'info', { details = null, duration = null,
     let timer = null;
     const close = () => { clearTimeout(timer); node.remove(); };
 
-    const icon = { success: '✔', error: '✖', warning: '⚠', info: 'ℹ' }[kind] || 'ℹ';
+    // info no tiene icono en el sprite: se muestra el glifo de texto ℹ.
+    const iconName = { success: 'check', error: 'x', warning: 'triangle-alert' }[kind];
     const body = h('div', { className: 'toast-body' }, h('div', { className: 'toast-text' }, message));
 
     if (details && details !== message) {
@@ -79,11 +81,11 @@ export function toast(message, kind = 'info', { details = null, duration = null,
         body.append(actionBtn);
     }
 
-    const closeBtn = h('button', { type: 'button', className: 'toast-close', title: 'Cerrar', 'aria-label': 'Cerrar aviso' }, '×');
+    const closeBtn = h('button', { type: 'button', className: 'toast-close', title: 'Cerrar', 'aria-label': 'Cerrar aviso' }, icon('x'));
     closeBtn.onclick = close;
 
     const node = h('div', { className: `toast toast-${kind}`, role: kind === 'error' ? 'alert' : 'status' },
-        h('span', { className: 'toast-icon', 'aria-hidden': 'true' }, icon), body, closeBtn);
+        h('span', { className: 'toast-icon', 'aria-hidden': 'true' }, iconName ? icon(iconName) : 'ℹ'), body, closeBtn);
     box.append(node);
 
     const ms = duration ?? (kind === 'error' ? 12000 : 4000);

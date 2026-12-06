@@ -22,6 +22,7 @@ pub(crate) fn change_label(request: &ClientRequest) -> Option<&'static str> {
     Some(match request {
         R::StartServer { .. } => "encender el servidor",
         R::StopServer { .. } => "apagar el servidor",
+        R::KillServer { .. } => "forzar el apagado del servidor",
         R::RestartServer { .. } => "reiniciar el servidor",
         R::StartStack => "encender todos los servidores",
         R::StopStack => "apagar todos los servidores",
@@ -55,6 +56,7 @@ pub(crate) fn change_label(request: &ClientRequest) -> Option<&'static str> {
         R::CreateBackup { .. } => "crear una copia del mundo",
         R::RestoreBackup { .. } => "restaurar una copia del mundo",
         R::DeleteBackup { .. } => "borrar una copia del mundo",
+        R::VerifyPackwizDependencies { .. } => "verificar las dependencias del pack",
         R::Hello { .. }
         | R::ListServers
         | R::SubscribeLogs { .. }
@@ -90,6 +92,7 @@ pub(crate) async fn handle_request(
         ClientRequest::ListServers => servers::list_servers(state, tx).await,
         ClientRequest::StartServer { id } => servers::start_server(state, tx, id).await,
         ClientRequest::StopServer { id } => servers::stop_server(tx, id).await,
+        ClientRequest::KillServer { id } => servers::kill_server(tx, id).await,
         ClientRequest::RestartServer { id } => servers::restart_server(state, tx, id).await,
         ClientRequest::SyncMods { id } => servers::sync_mods(tx, id).await,
         ClientRequest::StartStack => servers::start_stack(state, tx).await,
@@ -159,6 +162,9 @@ pub(crate) async fn handle_request(
             packwiz::unpublish(state, tx, id, pack_key).await
         }
         ClientRequest::ListPackwizMods { id } => packwiz::list_mods(state, tx, id).await,
+        ClientRequest::VerifyPackwizDependencies { id } => {
+            packwiz::verify_dependencies(state, tx, id).await
+        }
 
         ClientRequest::ListPackwizFiles { id, scope } => {
             files::list_files(state, tx, id, scope).await
@@ -201,7 +207,22 @@ pub(crate) async fn handle_request(
             ssh_host,
             remote_base,
             domain,
-        } => settings::set_publish_config(state, tx, ssh_host, remote_base, domain).await,
+            github_repo,
+            github_token,
+        } => {
+            settings::set_publish_config(
+                state,
+                tx,
+                settings::PublishInput {
+                    ssh_host,
+                    remote_base,
+                    domain,
+                    github_repo,
+                    github_token,
+                },
+            )
+            .await
+        }
         ClientRequest::GetPublishConfig => settings::get_publish_config(state, tx).await,
         ClientRequest::ChangePackwizModSide {
             id,
@@ -255,6 +276,7 @@ pub(crate) fn request_server_id(request: &ClientRequest) -> Option<&str> {
         | ClientRequest::DeleteFile { id, .. }
         | ClientRequest::MoveFile { id, .. }
         | ClientRequest::StopServer { id }
+        | ClientRequest::KillServer { id }
         | ClientRequest::RestartServer { id }
         | ClientRequest::SyncMods { id }
         | ClientRequest::SubscribeLogs { id }
@@ -270,6 +292,7 @@ pub(crate) fn request_server_id(request: &ClientRequest) -> Option<&str> {
         | ClientRequest::PublishPackwiz { id, .. }
         | ClientRequest::UnpublishPackwiz { id, .. }
         | ClientRequest::ListPackwizMods { id }
+        | ClientRequest::VerifyPackwizDependencies { id }
         | ClientRequest::ChangePackwizModSide { id, .. }
         | ClientRequest::ListBackups { id }
         | ClientRequest::CreateBackup { id, .. }

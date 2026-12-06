@@ -24,6 +24,13 @@ pub(crate) async fn stop_server(tx: &mpsc::UnboundedSender<ServerEvent>, id: Str
     });
 }
 
+pub(crate) async fn kill_server(tx: &mpsc::UnboundedSender<ServerEvent>, id: String) {
+    let tx = tx.clone();
+    tokio::spawn(async move {
+        run_action(&tx, &id, runtime::kill(&id).await);
+    });
+}
+
 pub(crate) async fn sync_mods(tx: &mpsc::UnboundedSender<ServerEvent>, id: String) {
     let tx = tx.clone();
     tokio::spawn(async move {

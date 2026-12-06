@@ -74,7 +74,10 @@ mod tests {
     use serde_json::json;
 
     fn server(addr: &str, port: u16) -> PackServer {
-        PackServer { address: addr.into(), port }
+        PackServer {
+            address: addr.into(),
+            port,
+        }
     }
 
     #[test]
@@ -102,7 +105,10 @@ mod tests {
     #[test]
     fn quick_play_rechaza_direcciones_peligrosas() {
         for a in ["", "-demo", "a b", "host:1", "a;b"] {
-            assert!(quick_play_args("1.21.1", &server(a, 25565)).is_none(), "{a:?}");
+            assert!(
+                quick_play_args("1.21.1", &server(a, 25565)).is_none(),
+                "{a:?}"
+            );
         }
         assert!(quick_play_args("1.21.1", &server("ok.net", 0)).is_none());
     }

@@ -1,4 +1,5 @@
 import { toastError } from './toast.js';
+import { applyActionState } from './serverDetail/actionState.js';
 
 // Evita dobles clics en acciones largas: deshabilita el botón, muestra un spinner
 // y, si la acción falla, enseña un error comprensible en vez de perderlo en consola.
@@ -20,6 +21,7 @@ export function withGuard(btn, fn, loadingLabel = null) {
             btn.classList.remove('is-loading');
             btn.removeAttribute('aria-busy');
             if (loadingLabel) btn.textContent = originalText;
+            applyActionState();
         }
     };
 }

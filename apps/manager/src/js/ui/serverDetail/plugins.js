@@ -5,10 +5,10 @@ import {
 import { showConfirm } from '../confirmModal.js';
 import { toast, toastWarning } from '../toast.js';
 import { withGuard } from '../guard.js';
-import { STATE } from '../../core/state.js';
+import { current } from '../../core/appState.js';
 import { h } from '../../utils/dom.js';
+import { icon, iconText } from '../../core/icons.js';
 
-const current = STATE.current;
 
 export function handleVelocityPluginsListEvent(data) {
     if (data.id !== current.id) return;
@@ -22,14 +22,15 @@ function renderVelocityPlugins(plugins) {
         container.innerHTML = `<p style="color:#6c7086; text-align:center; margin:20px 0;">No hay plugins configurados todavía.</p>`;
         return;
     }
-    const sourceLabel = { modrinth: '🟢 Modrinth', github: '🐙 GitHub', direct: '🔗 Directo' };
+    const sourceLabel = { modrinth: 'Modrinth', github: 'GitHub', direct: 'Directo' };
+    const sourceIcon = { modrinth: 'package', github: 'external-link', direct: 'link' };
     const sourceColor = { modrinth: '#a6e3a1', github: '#89b4fa', direct: '#fab387' };
     container.replaceChildren(...plugins.map(p => {
         const removeBtn = h('button', {
             className: 'secondary-btn vp-remove-btn',
             style: 'color:#f38ba8; border-color:#f38ba8; font-size:0.8em; padding:4px 10px; min-width:40px; min-height:32px;',
             title: 'Quitar plugin', 'aria-label': `Quitar plugin ${p.value}`,
-        }, '🗑');
+        }, icon('trash'));
         removeBtn.onclick = async () => {
             const ok = await showConfirm(`¿Quitar '${p.value}' de la lista?`, 'Quitar plugin');
             if (!ok) return;
@@ -50,7 +51,8 @@ function renderVelocityPlugins(plugins) {
         };
         return h('div', { style: 'display:flex; justify-content:space-between; align-items:center; padding:8px; border-bottom:1px solid #313244;' },
             h('div', {},
-                h('span', { style: `color:${sourceColor[p.source] || '#cdd6f4'}; font-size:0.75em; font-weight:bold;` }, sourceLabel[p.source] || p.source),
+                h('span', { style: `color:${sourceColor[p.source] || '#cdd6f4'}; font-size:0.75em; font-weight:bold;` },
+                    sourceIcon[p.source] ? iconText(sourceIcon[p.source], sourceLabel[p.source]) : (sourceLabel[p.source] || p.source)),
                 h('div', { style: 'font-family:monospace; color:#cdd6f4;' }, p.value),
             ),
             removeBtn,
@@ -68,7 +70,7 @@ export function initPluginsTab() {
             );
             if (!ok) return;
             await syncVelocityPluginsNow(current.id);
-        }, '⏳ Actualizando...');
+        }, 'Actualizando...');
     }
 
     const btnAddModrinth = document.getElementById('btn-vp-add-modrinth');
@@ -80,7 +82,7 @@ export function initPluginsTab() {
             await addVelocityPlugin(current.id, 'modrinth', value);
             input.value = '';
             listVelocityPlugins(current.id);
-        }, '⏳...');
+        }, 'Añadiendo...');
     }
 
     const btnAddGithub = document.getElementById('btn-vp-add-github');
@@ -93,7 +95,7 @@ export function initPluginsTab() {
             await addVelocityPlugin(current.id, 'github', value);
             input.value = '';
             listVelocityPlugins(current.id);
-        }, '⏳...');
+        }, 'Añadiendo...');
     }
 
     const btnAddDirect = document.getElementById('btn-vp-add-direct');
@@ -106,7 +108,7 @@ export function initPluginsTab() {
             await addVelocityPlugin(current.id, 'direct', value);
             input.value = '';
             listVelocityPlugins(current.id);
-        }, '⏳...');
+        }, 'Añadiendo...');
     }
 
     const btnVpRefresh = document.getElementById('btn-vp-refresh');
@@ -117,6 +119,6 @@ export function initPluginsTab() {
         withGuard(btnVpSaveMcHint, async () => {
             const value = document.getElementById('vp-mc-version-hint').value.trim();
             await setVelocityMcVersionHint(current.id, value || null);
-        }, '⏳...');
+        }, 'Guardando...');
     }
 }

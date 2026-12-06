@@ -20,7 +20,20 @@ pub fn run() {
         // Tauri intercepta el arrastre desde el sistema: se recuerdan las rutas
         // soltadas (para leerlas luego) y se avisa al frontend.
         .on_window_event(|window, event| {
-            if let WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) = event {
+            // Aviso de «puedes soltar» y posición del cursor: el frontend resalta la zona de debajo.
+            if let WindowEvent::DragDrop(drag) = event {
+                let _ = match drag {
+                    DragDropEvent::Enter { position, .. } | DragDropEvent::Over { position } => {
+                        window.emit(dropped_jars::HOVER_EVENT, (true, position.x, position.y))
+                    }
+                    DragDropEvent::Drop { position, .. } => {
+                        window.emit(dropped_jars::HOVER_EVENT, (false, position.x, position.y))
+                    }
+                    _ => window.emit(dropped_jars::HOVER_EVENT, (false, 0.0, 0.0)),
+                };
+            }
+            if let WindowEvent::DragDrop(DragDropEvent::Drop { paths, position }) = event {
+                let _ = window.emit(dropped_jars::DROP_AT_EVENT, (position.x, position.y));
                 dropped_jars::remember_drop(&window.state::<AppState>(), paths);
                 let shown: Vec<String> = paths
                     .iter()
@@ -45,6 +58,7 @@ pub fn run() {
             commands::servers::list_servers,
             commands::servers::start_server,
             commands::servers::stop_server,
+            commands::servers::kill_server,
             commands::servers::restart_server,
             commands::servers::delete_server,
             commands::servers::recreate_container,
@@ -61,6 +75,8 @@ pub fn run() {
             commands::servers::publish_packwiz,
             commands::servers::unpublish_packwiz,
             commands::servers::list_packwiz_mods,
+            commands::modrinth::modrinth_search,
+            commands::servers::verify_packwiz_dependencies,
             commands::servers::send_console_command,
             commands::servers::list_packwiz_files,
             commands::servers::read_packwiz_file,

@@ -53,9 +53,7 @@ pub fn resolve_loader(
         }
         "forge" => {
             let full = forge.get(mc_version)?.as_array()?.last()?.as_str()?;
-            let only = full
-                .strip_prefix(&format!("{mc_version}-"))
-                .unwrap_or(full);
+            let only = full.strip_prefix(&format!("{mc_version}-")).unwrap_or(full);
             Some((
                 format!("{mc_version}-forge-{only}"),
                 format!(
@@ -97,12 +95,16 @@ pub fn merge_entry(local: &Value, remote: &Value) -> Option<Merge> {
     }
 
     let differs = |f: &str| !remote[f].is_null() && remote[f] != local[f];
-    let cleanup_version = if differs("version_id") || differs("loader_name") || differs("java_version") {
-        local["version_id"].as_str().map(str::to_string)
-    } else {
-        None
-    };
-    Some(Merge { merged, cleanup_version })
+    let cleanup_version =
+        if differs("version_id") || differs("loader_name") || differs("java_version") {
+            local["version_id"].as_str().map(str::to_string)
+        } else {
+            None
+        };
+    Some(Merge {
+        merged,
+        cleanup_version,
+    })
 }
 
 /// Cachés perezosas de las listas de versiones de los loaders.
@@ -121,7 +123,8 @@ async fn resolve_remote(remote: &Value, lists: &mut LoaderLists) -> Result<Value
     let client = net::http_client();
     match loader.to_lowercase().as_str() {
         "neoforge" if lists.neoforge.is_none() => {
-            lists.neoforge = Some(lumineria_common::loaders::fetch_neoforge_versions(client).await?);
+            lists.neoforge =
+                Some(lumineria_common::loaders::fetch_neoforge_versions(client).await?);
         }
         "forge" if lists.forge.is_none() => {
             lists.forge = Some(lumineria_common::loaders::fetch_forge_versions(client).await?);
@@ -130,11 +133,12 @@ async fn resolve_remote(remote: &Value, lists: &mut LoaderLists) -> Result<Value
     }
     let neoforge = lists.neoforge.clone().unwrap_or_default();
     let forge = lists.forge.clone().unwrap_or(Value::Null);
-    let (version_id, loader_url) = resolve_loader(loader, mc, &neoforge, &forge).ok_or_else(|| {
-        LauncherError::NotFound(format!(
-            "No se encontró ninguna build de {loader} para Minecraft {mc}"
-        ))
-    })?;
+    let (version_id, loader_url) =
+        resolve_loader(loader, mc, &neoforge, &forge).ok_or_else(|| {
+            LauncherError::NotFound(format!(
+                "No se encontró ninguna build de {loader} para Minecraft {mc}"
+            ))
+        })?;
     let mut out = remote.clone();
     out["version_id"] = Value::String(version_id);
     out["loader_url"] = Value::String(loader_url);
@@ -148,7 +152,7 @@ pub async fn sync_profiles_from_catalog(
     app: tauri::AppHandle,
     base_dir: String,
 ) -> Result<Vec<String>, LauncherError> {
-    let database = profiles::fetch_official_modpacks(base_dir.clone()).await?;
+    let database = profiles::fetch_catalog(base_dir.clone(), false).await?;
     let local = profiles::load_profiles(base_dir.clone()).await?;
     let local: Map<String, Value> = local.as_object().cloned().unwrap_or_default();
 
@@ -159,7 +163,9 @@ pub async fn sync_profiles_from_catalog(
         if pathguard::validate_id(id).is_err() {
             continue;
         }
-        let Some(remote) = database.get(id) else { continue };
+        let Some(remote) = database.get(id) else {
+            continue;
+        };
 
         let remote = match resolve_remote(remote, &mut lists).await {
             Ok(r) => r,
@@ -168,7 +174,9 @@ pub async fn sync_profiles_from_catalog(
                 continue;
             }
         };
-        let Some(merge) = merge_entry(profile, &remote) else { continue };
+        let Some(merge) = merge_entry(profile, &remote) else {
+            continue;
+        };
 
         if let Some(old) = merge.cleanup_version {
             let instance_dir = if profile["is_local"] == true {
@@ -197,7 +205,11 @@ mod tests {
 
     #[test]
     fn resuelve_neoforge_y_forge() {
-        let neo = vec!["21.1.90".to_string(), "21.1.5".to_string(), "21.0.3".to_string()];
+        let neo = vec![
+            "21.1.90".to_string(),
+            "21.1.5".to_string(),
+            "21.0.3".to_string(),
+        ];
         let (id, url) = resolve_loader("NeoForge", "1.21.1", &neo, &Value::Null).unwrap();
         assert_eq!(id, "neoforge-21.1.90");
         assert!(url.ends_with("neoforge-21.1.90-installer.jar"));

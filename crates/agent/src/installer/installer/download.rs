@@ -16,6 +16,21 @@ pub async fn download_file(
     tx: &mpsc::UnboundedSender<ServerEvent>,
 ) -> Result<()> {
     const MAX_RETRIES: u32 = 5;
+
+    // Si otro servidor ya bajó este mismo archivo, se reutiliza sin tocar la red.
+    if super::cache::restore_download(url, dest).await {
+        let _ = tx.send(ServerEvent::PackwizLog {
+            id: server_id.to_string(),
+            line: format!("Caché compartida: reutilizado «{step_name}»"),
+        });
+        let _ = tx.send(ServerEvent::InstallProgress {
+            id: server_id.to_string(),
+            step: step_name.to_string(),
+            percentage: 100,
+        });
+        return Ok(());
+    }
+
     let mut last_err: Option<anyhow::Error> = None;
 
     for attempt in 1..=MAX_RETRIES {
@@ -27,7 +42,10 @@ pub async fn download_file(
             .context("no pude construir el cliente HTTP")?;
 
         match try_download_once(&client, url, dest, server_id, step_name, tx).await {
-            Ok(()) => return Ok(()),
+            Ok(()) => {
+                super::cache::store_download(url, dest).await;
+                return Ok(());
+            }
             Err(e) => {
                 let _ = tx.send(ServerEvent::PackwizLog {
                     id: server_id.to_string(),

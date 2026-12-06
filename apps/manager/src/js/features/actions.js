@@ -16,6 +16,7 @@ export async function sendAction(type, id) {
     try {
         if (type === "start_server") await invoke('start_server', { id });
         if (type === "stop_server") await invoke('stop_server', { id });
+        if (type === "kill_server") await invoke('kill_server', { id });
         if (type === "restart_server") await invoke('restart_server', { id });
         if (type === "recreate_container") await invoke('recreate_container', { id });
         if (type === "auto_update") {
@@ -24,7 +25,7 @@ export async function sendAction(type, id) {
         }
         return true;
     } catch (e) {
-        const what = { start_server: 'arrancar', stop_server: 'detener', restart_server: 'reiniciar', recreate_container: 'recrear el contenedor de', auto_update: 'actualizar' }[type] || 'ejecutar la acción en';
+        const what = { start_server: 'arrancar', stop_server: 'detener', kill_server: 'forzar el apagado de', restart_server: 'reiniciar', recreate_container: 'recrear el contenedor de', auto_update: 'actualizar' }[type] || 'ejecutar la acción en';
         updateStatus("Error", "#f38ba8");
         toastError(e, `No se pudo ${what} el servidor`);
         return false;
@@ -94,6 +95,11 @@ export async function publishModpack(id, packKey, image = null, featured = null,
 export async function unpublishModpack(id, packKey) {
     updateStatus("Quitando publicación...", "#f9e2af");
     await invoke('unpublish_packwiz', { id, packKey });
+}
+
+export async function verifyPackwizDependencies(id) {
+    updateStatus("Verificando dependencias...", "#f9e2af");
+    await invoke('verify_packwiz_dependencies', { id });
 }
 
 export async function listPackwizMods(id) {
@@ -169,9 +175,9 @@ export async function uploadServerIcon(id, dataBase64) {
     await invoke('upload_server_icon', { id, dataBase64 });
 }
 
-export async function setPublishConfigRemote(sshHost, remoteBase, domain) {
+export async function setPublishConfigRemote(sshHost, remoteBase, domain, githubRepo, githubToken) {
     updateStatus("Actualizando configuración de publicación...", "#f9e2af");
-    await invoke('set_publish_config_remote', { sshHost, remoteBase, domain });
+    await invoke('set_publish_config_remote', { sshHost, remoteBase, domain, githubRepo, githubToken });
 }
 
 export async function getPublishConfigRemote() {

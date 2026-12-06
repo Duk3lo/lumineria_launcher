@@ -137,14 +137,26 @@ async fn check_jar_for_pack(
     jar_check::check_mod_jar(file, bytes, pack)
 }
 
+const BLOCKED_HINT: &str = "⛔ El autor de este mod no permite que otros lo distribuyan (CurseForge lo excluye de su API). Opciones: descárgalo tú desde su página y súbelo con «Subir custom» si su licencia lo permite, busca el mismo mod en Modrinth, o pídele permiso al autor.";
+
+/// ¿La salida de packwiz indica que el autor bloqueó la descarga por terceros?
+pub(super) fn is_blocked_by_author(output: &str) -> bool {
+    let text = output.to_lowercase();
+    text.contains("downloaded manually")
+        || text.contains("excluded from the curseforge api")
+        || text.contains("not allow")
+}
+
 /// Comprueba un enlace directo a `.jar` descargándolo antes de añadirlo.
-async fn check_direct_jar(url: &str, name: &str, dest_dir: &Path) -> Result<(), String> {
+/// Devuelve los bytes para poder leer después sus dependencias.
+async fn check_direct_jar(url: &str, name: &str, dest_dir: &Path) -> Result<Vec<u8>, String> {
     let bytes = fetch_jar(url)
         .await
         .map_err(|e| format!("No pude descargar '{name}' para comprobarlo: {e:#}"))?;
     check_jar_for_pack(dest_dir, name, &bytes)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    Ok(bytes)
 }
 
 pub(super) fn resolve_meta_folder(category: &str) -> Option<String> {
@@ -199,6 +211,7 @@ pub(crate) async fn add_mod(
 
         let mut cmd = tokio::process::Command::new(&packwiz_bin);
         cmd.current_dir(&pack_dir);
+        let mut direct_bytes: Option<Vec<u8>> = None;
 
         match &source {
             AddSource::CurseForge => {
@@ -211,9 +224,12 @@ pub(crate) async fn add_mod(
                 cmd.args(["github", "add"]).arg(&query);
             }
             AddSource::DirectJar { name } => {
-                if let Err(message) = check_direct_jar(&query, name, &dest_dir).await {
-                    let _ = tx_clone.send(ServerEvent::Error { message });
-                    return;
+                match check_direct_jar(&query, name, &dest_dir).await {
+                    Ok(bytes) => direct_bytes = Some(bytes),
+                    Err(message) => {
+                        let _ = tx_clone.send(ServerEvent::Error { message });
+                        return;
+                    }
                 }
                 cmd.args(["url", "add"]).arg(name).arg(&query);
             }
@@ -240,10 +256,19 @@ pub(crate) async fn add_mod(
                     });
                 }
                 if !out.status.success() {
+                    if is_blocked_by_author(&format!("{stdout}{stderr}")) {
+                        let _ = tx_clone.send(ServerEvent::PackwizLog {
+                            id: id.clone(),
+                            line: BLOCKED_HINT.into(),
+                        });
+                    }
                     let _ = tx_clone.send(ServerEvent::Error {
                         message: "No se pudo añadir el archivo. Revisá el log de arriba.".into(),
                     });
                     return;
+                }
+                if let Some(bytes) = &direct_bytes {
+                    install_jar_dependencies(&packwiz_bin, &pack_dir, &id, bytes, &tx_clone).await;
                 }
                 let _ = tx_clone.send(ServerEvent::Ack {
                     ok: true,
@@ -591,6 +616,8 @@ async fn add_jar_to_pack(
             "⏭️ '{filename}' ya está en el pack ({}); no se añade otra vez.",
             shown.display()
         ));
+        // Por si faltaban dependencias de cuando se añadió (p. ej. un agente anterior).
+        install_jar_dependencies(&bin, target.pack_dir, target.id, bytes, tx).await;
         let _ = tx.send(ServerEvent::Ack {
             ok: true,
             message: None,
@@ -608,6 +635,7 @@ async fn add_jar_to_pack(
     match jar_links::try_link(&backend, target.pack_dir, target.server_dir, &jar).await {
         LinkOutcome::Linked(source) => {
             log(format!("✅ '{filename}': desde {}.", source.label()));
+            install_jar_dependencies(&backend.bin, target.pack_dir, target.id, bytes, tx).await;
             let _ = tx.send(ServerEvent::Ack {
                 ok: true,
                 message: None,
@@ -617,6 +645,7 @@ async fn add_jar_to_pack(
             log(format!(
                 "ℹ️ '{filename}' no se añade por enlace ({reason}); se sube a tu servidor."
             ));
+            install_jar_dependencies(&backend.bin, target.pack_dir, target.id, bytes, tx).await;
             upload_own_jar(
                 target.pack_dir,
                 target.target_dir,
@@ -629,6 +658,18 @@ async fn add_jar_to_pack(
             .await;
         }
     }
+}
+
+/// Instala las dependencias que declara el mod y que el pack aún no tiene.
+async fn install_jar_dependencies(
+    bin: &Path,
+    pack_dir: &Path,
+    id: &str,
+    jar: &[u8],
+    tx: &mpsc::UnboundedSender<ServerEvent>,
+) {
+    let slugs = lumineria_common::modinfo::jar_dependencies(jar);
+    super::dependencies::install_missing(bin, pack_dir, id, &slugs, tx).await;
 }
 
 /// Carpeta del pack donde va el `.pw.toml` (`.` para la raíz).

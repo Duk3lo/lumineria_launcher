@@ -13,6 +13,7 @@
     <link rel="stylesheet" href="css/components/buttons.css">
     <link rel="stylesheet" href="css/components/cards.css">
     <link rel="stylesheet" href="css/components/modals.css">
+    <link rel="stylesheet" href="css/components/creator.css">
     <link rel="stylesheet" href="css/components/terminal.css">
     <link rel="stylesheet" href="css/components/tabs.css">
     <link rel="stylesheet" href="css/components/toast.css">
@@ -22,6 +23,12 @@
 
     <!-- Ruta corregida hacia el JS principal -->
     <script type="module" src="js/main.js" defer></script>
+    <link rel="stylesheet" href="css/theme.css">
+    <link rel="stylesheet" href="css/components/server-cards.css">
+    <link rel="stylesheet" href="css/components/polish-publish.css">
+    <link rel="stylesheet" href="css/components/polish-files.css">
+    <link rel="stylesheet" href="css/components/polish-global.css">
+    <link rel="stylesheet" href="css/components/publication.css">
 </head>
 
 <body data-conn="offline">
@@ -30,39 +37,37 @@
          reconectar, estado) siempre visible. -->
     <div class="launcher-container">
         <aside class="sidebar">
-            <div class="logo">LUMINERIA<br><span style="font-size: 0.5em; color: #a6e3a1;">SERVER MANAGER</span></div>
+            <div class="logo">LUMINERIA<br><small>SERVER MANAGER</small></div>
             <ul class="game-list">
-                <li class="active" id="btn-nav-local">💻 Agente Local</li>
-                <li id="btn-nav-remote">🌐 Agente Remoto</li>
-                <li id="btn-nav-trash" data-needs-connection>🗑 Papelera</li>
+                <li class="active" id="btn-nav-local"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-hard-drive"></use></svg>Agente Local</li>
+                <li id="btn-nav-remote"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-globe"></use></svg>Agente Remoto</li>
+                <li id="btn-nav-trash" data-needs-connection><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-trash"></use></svg>Papelera</li>
+                <li id="btn-publish-settings" data-needs-connection><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-settings"></use></svg>Publicación</li>
             </ul>
-            <button id="btn-new-server" class="primary-btn" data-needs-connection
-                style="margin: 20px; font-size: 0.9rem; padding: 10px; background-color: #a6e3a1; color: #11111b;">+
-                Crear Servidor</button>
 
-            <button id="btn-publish-settings" class="secondary-btn" data-needs-connection style="margin: 0 20px 20px;">⚙️ Config. de
-                Publicación</button>
+            <div class="stack">
+                <button id="btn-new-server" class="primary-btn btn-block" data-needs-connection><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-plus"></use></svg>Crear servidor</button>
+            </div>
 
             <div class="sidebar-footer">
                 <div class="account-row">
-                    <div class="account-btn" style="cursor: default;">
-                        <span id="connection-status-dot" style="color: #f38ba8;">●</span>
+                    <div class="account-btn">
+                        <span id="connection-status-dot" class="muted">●</span>
                         <span id="status-panel" role="status">Desconectado</span>
                     </div>
                     <div id="progress-wrap" class="progress-wrap hidden" data-needs-connection>
                         <div id="progress-label" class="progress-label"></div>
-                        <div class="progress-track" role="progressbar" aria-label="Progreso de la instalación"
-                            aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progress-track">
+                        <div id="progress-track" class="progress-track" role="progressbar" aria-label="Progreso de la instalación"
+                            aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
                             <div id="progress-bar" class="progress-bar"></div>
                         </div>
                     </div>
                 </div>
             </div>
         </aside>
-
         <main class="content">
             <div id="runtime-banner" class="runtime-banner hidden" role="alert" data-needs-connection>
-                <strong>⚠ No se detectó podman/docker:</strong>
+                <strong><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-triangle-alert"></use></svg>No se detectó podman/docker:</strong>
                 usa el modo Java directo o instala podman. Los servidores en contenedor no podrán arrancar.
             </div>
             <!-- VISTA: CONEXIÓN -->
@@ -79,16 +84,16 @@
                             <strong id="conn-state-label">Desconectado</strong>
                             <p id="conn-state-hint">Elige un modo y conéctate a tu agente.</p>
                         </div>
-                        <button id="btn-reconnect" class="secondary-btn conn-btn conn-btn-secondary hidden">↻ Reconectar</button>
+                        <button id="btn-reconnect" class="secondary-btn conn-btn conn-btn-secondary hidden"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-refresh-cw"></use></svg>Reconectar</button>
                     </div>
 
                     <div id="local-setup" class="conn-panel">
                         <p class="conn-label">Tus servidores se guardan en:</p>
                         <p id="folder-path" class="conn-path" tabindex="0">Preparando carpeta…</p>
                         <div class="conn-actions">
-                            <button id="btn-start-local" class="primary-btn conn-btn conn-btn-primary conn-btn-main" disabled>Iniciar y Conectar</button>
-                            <button id="btn-pick-folder" title="Usar otra carpeta para tus servidores" class="secondary-btn conn-btn conn-btn-secondary">📂 Cambiar carpeta</button>
-                            <button id="btn-default-folder" title="Volver a la carpeta Lumineria/servidores" class="secondary-btn conn-btn conn-btn-secondary">↺ Carpeta por defecto</button>
+                            <button id="btn-start-local" class="primary-btn conn-btn conn-btn-primary conn-btn-main" disabled><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-play"></use></svg>Iniciar y Conectar</button>
+                            <button id="btn-pick-folder" title="Usar otra carpeta para tus servidores" class="secondary-btn conn-btn conn-btn-secondary"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-folder-open"></use></svg>Cambiar carpeta</button>
+                            <button id="btn-default-folder" title="Volver a la carpeta Lumineria/servidores" class="secondary-btn conn-btn conn-btn-secondary"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-rotate-ccw"></use></svg>Carpeta por defecto</button>
                         </div>
                     </div>
 
@@ -97,7 +102,7 @@
                         <input type="text" id="input-url" class="conn-input" autocomplete="off" spellcheck="false"
                             placeholder="ws://tuvps:8080/ws?token=TU_TOKEN">
                         <div class="conn-actions">
-                            <button id="btn-connect-remote" class="primary-btn conn-btn conn-btn-primary conn-btn-main">Conectar</button>
+                            <button id="btn-connect-remote" class="primary-btn conn-btn conn-btn-primary conn-btn-main"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-link"></use></svg>Conectar</button>
                         </div>
                     </div>
 
@@ -114,12 +119,92 @@
                     <h1>Papelera</h1>
                     <p>Lo que borras se conserva 30 días aquí y puedes restaurarlo.</p>
                     <div style="display: flex; gap: 10px; margin-bottom: 15px;">
-                        <button id="btn-trash-back" class="secondary-btn">← Volver</button>
-                        <button id="btn-trash-refresh" class="secondary-btn">↻ Actualizar</button>
+                        <button id="btn-trash-back" class="secondary-btn"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-arrow-left"></use></svg>Volver</button>
+                        <button id="btn-trash-refresh" class="secondary-btn"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-refresh-cw"></use></svg>Actualizar</button>
                         <button id="btn-trash-empty" class="secondary-btn"
-                            style="margin-left: auto; color: #f38ba8; border-color: #f38ba8;">Vaciar papelera</button>
+                            style="margin-left: auto; color: #f38ba8; border-color: #f38ba8;"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-trash"></use></svg>Vaciar papelera</button>
                     </div>
                     <div id="trash-list"></div>
+                </div>
+            </div>
+
+            <!-- VISTA: PUBLICACIÓN (configuración global; antes era un modal) -->
+            <div id="view-publish-settings" class="view-section hidden" data-needs-connection>
+                <div class="hero">
+                    <h1>Publicación</h1>
+                    <p>Configuración global: dónde se publican los modpacks y la web de descarga. Se aplica a todos los servidores.</p>
+                </div>
+                <div class="publish-page">
+                    <section class="card" aria-labelledby="ps-destination-title">
+                        <h3 class="card-title" id="ps-destination-title">Destino</h3>
+                        <div class="segmented" role="radiogroup" aria-labelledby="ps-destination-title">
+                            <button type="button" id="ps-dest-github" class="segmented-btn" role="radio" aria-checked="true">GitHub Pages <span class="segmented-tag">Recomendado</span></button>
+                            <button type="button" id="ps-dest-ssh" class="segmented-btn" role="radio" aria-checked="false">VPS por SSH</button>
+                            <button type="button" id="ps-dest-local" class="segmented-btn" role="radio" aria-checked="false">Solo local</button>
+                        </div>
+                        <p id="ps-destination-hint" class="card-desc"></p>
+                    </section>
+
+                    <section class="card" id="ps-github" aria-labelledby="ps-github-title">
+                        <h3 class="card-title" id="ps-github-title">GitHub Pages</h3>
+                        <div id="ps-github-repo-field" class="field">
+                            <label for="ps-github-repo">Repositorio (usuario/repositorio)</label>
+                            <input type="text" id="ps-github-repo" placeholder="usuario/repositorio" autocomplete="off" spellcheck="false" />
+                        </div>
+                        <div id="ps-github-token-row" class="field">
+                            <label for="ps-github-token">Token de GitHub (se guarda en el agente; no se muestra tras guardarlo)</label>
+                            <input type="password" id="ps-github-token" autocomplete="off" placeholder="Pega un token nuevo (fine-grained, permiso Contents: Read and write)" />
+                            <div class="row">
+                                <span id="ps-github-token-status" class="muted">No hay token guardado</span>
+                                <button id="btn-ps-github-token-clear" type="button" class="secondary-btn btn-sm hidden">Olvidar token</button>
+                            </div>
+                        </div>
+                        <small class="muted">Si la URL pública está vacía o ya es la de GitHub, se rellena sola con https://usuario.github.io/repositorio.</small>
+                    </section>
+
+                    <section class="card hidden" id="ps-ssh" aria-labelledby="ps-ssh-title">
+                        <h3 class="card-title" id="ps-ssh-title">VPS por SSH</h3>
+                        <div class="field">
+                            <label for="ps-ssh-host">Host SSH (usuario@ip-del-vps)</label>
+                            <input type="text" id="ps-ssh-host" placeholder="usuario@ip-del-vps" />
+                        </div>
+                        <div class="field">
+                            <label for="ps-remote-base">Ruta base remota</label>
+                            <input type="text" id="ps-remote-base" placeholder="~/lumineria" />
+                        </div>
+                    </section>
+
+                    <section class="card" aria-labelledby="ps-domain-title">
+                        <h3 class="card-title" id="ps-domain-title">URL pública</h3>
+                        <div class="field">
+                            <label for="ps-domain">URL pública base (incluí http:// o https://; ej: https://miservidor.duckdns.org)</label>
+                            <input type="text" id="ps-domain" placeholder="https://miservidor.duckdns.org" />
+                        </div>
+                    </section>
+
+                    <details class="card" id="ps-local-web-card">
+                        <summary class="card-title">Web pública local (HTTPS)</summary>
+                        <div id="ps-local-web">
+                            <div class="field">
+                                <label for="ps-public-bind">Servir la web desde este equipo en (vacío = no servir; ej: 0.0.0.0:8443)</label>
+                                <input type="text" id="ps-public-bind" placeholder="0.0.0.0:8443" />
+                            </div>
+                            <div class="field">
+                                <label for="ps-acme-domain">Dominio para HTTPS automático (vacío = HTTP plano)</label>
+                                <input type="text" id="ps-acme-domain" placeholder="lumineria.duckdns.org" />
+                            </div>
+                            <div class="field">
+                                <label for="ps-acme-email">Email para Let's Encrypt (opcional)</label>
+                                <input type="text" id="ps-acme-email" placeholder="tu@correo.com" />
+                            </div>
+                            <small class="muted">Se aplica al reiniciar el agente local.</small>
+                        </div>
+                    </details>
+
+                    <div class="publish-actions">
+                        <button id="btn-ps-cancel" type="button" class="secondary-btn">Descartar cambios</button>
+                        <button id="btn-ps-save" type="button" class="primary-btn"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-save"></use></svg>Guardar</button>
+                    </div>
                 </div>
             </div>
 
@@ -127,7 +212,7 @@
             <div id="view-grid" class="view-section hidden" data-needs-connection>
                 <div class="hero">
                     <h1>Tus Servidores</h1>
-                    <button id="btn-refresh-list" class="secondary-btn" style="margin-bottom: 15px;">↻ Actualizar
+                    <button id="btn-refresh-list" class="secondary-btn" style="margin-bottom: 15px;"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-refresh-cw"></use></svg>Actualizar
                         Lista</button>
                     <div id="server-grid" class="profiles-grid"></div>
                 </div>
@@ -136,522 +221,571 @@
             <!-- VISTA: DETALLES DEL SERVIDOR -->
             <!-- VISTA: DETALLES DEL SERVIDOR -->
             <div id="view-server-detail" class="view-section hidden" data-needs-connection>
-                <div class="instance-header">
-                    <button id="btn-back-grid" class="secondary-btn">← Volver</button>
-                    <h1 id="detail-title">Nombre del Servidor</h1>
-                    <span id="detail-badge" class="badge"
-                        style="margin-left: 10px; background: #cba6f7; color: #11111b; padding: 4px 8px; border-radius: 4px; font-weight: bold;">Paper
-                        1.20.1</span>
-                </div>
+                <div class="stack">
+                    <div class="toolbar">
+                        <button id="btn-back-grid" class="btn-ghost btn-sm"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-arrow-left"></use></svg>Volver</button>
+                    </div>
 
-                <div class="instance-controls server-only" style="display: flex; gap: 10px; margin: 20px 0; align-items: center;">
-                    <button id="btn-detail-start" class="primary-btn"
-                        style="background-color: #a6e3a1; color: #11111b;">▶ Iniciar</button>
-                    <button id="btn-detail-stop" class="primary-btn"
-                        style="background-color: #f38ba8; color: #11111b;">■ Detener</button>
-                    <button id="btn-detail-restart" class="secondary-btn">↻ Reiniciar</button>
-                    <span id="detail-status-text" style="margin-left: auto; color: #a6e3a1;">Detenido</span>
+                    <div class="server-head">
+                        <h1 id="detail-title">Nombre del Servidor</h1>
+                        <span id="detail-badge" class="chip">Paper 1.20.1</span>
+                        <span id="detail-status-text" class="status-pill server-only">Detenido</span>
+                    </div>
+
+                    <div class="toolbar">
+                        <button id="btn-detail-start" class="btn-success server-only"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-play"></use></svg>Iniciar</button>
+                        <button id="btn-detail-stop" class="btn-danger server-only"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-square"></use></svg>Detener</button>
+                        <button id="btn-detail-kill" class="btn-danger server-only" title="Mata el proceso al instante, sin guardar el mundo"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-zap"></use></svg>Kill</button>
+                        <button id="btn-detail-restart" class="secondary-btn server-only"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-refresh-cw"></use></svg>Reiniciar</button>
+                        <span class="spacer"></span>
+                        <button id="btn-detail-delete" class="btn-danger btn-sm"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-trash"></use></svg>Mover a la papelera</button>
+                    </div>
                 </div>
 
                 <!-- PESTAÑAS -->
-                <div class="instance-tabs"
-                    style="display: flex; gap: 10px; border-bottom: 2px solid #45475a; margin-bottom: 20px;">
-                    <button class="tab-btn active server-only" data-tab="tab-console">Terminal</button>
-                    <button class="tab-btn" id="tab-btn-packwiz" data-tab="tab-packwiz">Mods (Packwiz)</button>
-                    <button class="tab-btn hidden" id="tab-btn-velocity-plugins" data-tab="tab-velocity-plugins">🔌
-                        Plugins (Velocity)</button>
-                    <button class="tab-btn" data-tab="tab-updates">Actualizaciones</button>
-                    <button class="tab-btn" data-tab="tab-config">🗂️ Archivos</button>
-                    <button class="tab-btn server-only" id="tab-btn-backups" data-tab="tab-backups">💾 Copias</button>
-                    <button id="btn-detail-delete" class="secondary-btn"
-                        style="margin-left: auto; color: #f38ba8; border-color: #f38ba8;">🗑 Mover a la papelera</button>
+                <div class="instance-tabs">
+                    <button class="tab-btn active server-only" data-tab="tab-console"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-terminal"></use></svg>Terminal</button>
+                    <button class="tab-btn" id="tab-btn-packwiz" data-tab="tab-packwiz"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-puzzle"></use></svg>Mods (Packwiz)</button>
+                    <button class="tab-btn" id="tab-btn-publish" data-tab="tab-publish"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-upload"></use></svg>Publicar</button>
+                    <button class="tab-btn hidden" id="tab-btn-velocity-plugins" data-tab="tab-velocity-plugins"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-puzzle"></use></svg>Plugins (Velocity)</button>
+                    <button class="tab-btn" data-tab="tab-updates"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-download"></use></svg>Actualizaciones</button>
+                    <button class="tab-btn" data-tab="tab-config"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-folder"></use></svg>Archivos</button>
+                    <button class="tab-btn server-only" id="tab-btn-backups" data-tab="tab-backups"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-archive"></use></svg>Copias</button>
                 </div>
 
                 <!-- CONTENIDO PESTAÑAS -->
                 <div class="instance-tab-content">
                     <div id="tab-console" class="tab-pane active">
-                        <div style="display:flex; gap:20px; margin-bottom:15px; flex-wrap:wrap;">
-                            <div style="display:flex; gap:8px; align-items:center;">
-                                <label style="color:#cdd6f4; font-size:0.85em;">Ícono (64x64):</label>
-                                <input type="file" id="server-icon-input" accept="image/png,image/jpeg,image/webp"
-                                    style="color:#cdd6f4;">
-                                <button id="btn-upload-icon" class="secondary-btn">🖼️ Subir Ícono</button>
-                            </div>
-                            <div style="display:flex; gap:8px; align-items:center;">
-                                <label style="color:#cdd6f4; font-size:0.85em;">MOTD:</label>
-                                <input type="text" id="motd-input" placeholder="Mensaje del día"
-                                    style="width:220px; padding:8px;">
-                                <button id="btn-set-motd" class="secondary-btn">💾 Guardar MOTD</button>
-                            </div>
-                            <div style="display:flex; gap:8px; align-items:center;">
-                                <label style="color:#cdd6f4; font-size:0.85em;">Puerto:</label>
-                                <input type="number" id="port-input" placeholder="25565"
-                                    style="width:100px; padding:8px;">
-                                <button id="btn-set-port" class="secondary-btn">💾 Guardar Puerto</button>
-                            </div>
-                        </div>
-                        <div id="log-container" class="terminal" style="height: 450px;"></div>
-                        <div style="display: flex; gap: 10px; margin-top: 10px;">
-                            <input type="text" id="console-cmd-input"
-                                placeholder="Comando (ej: say hola, list, op Steve)"
-                                style="flex: 1; padding: 8px; background: #1e1e2e; color: #cdd6f4; border: 1px solid #45475a; border-radius: 4px;">
-                            <button id="btn-console-send" class="primary-btn"
-                                style="background: #a6e3a1; color: #11111b;">Enviar</button>
+                        <div class="console-layout">
+                            <section class="card console-main">
+                                <div id="log-container" class="terminal"></div>
+                                <div class="row console-cmd">
+                                    <input type="text" id="console-cmd-input" autocomplete="off"
+                                        placeholder="Comando (ej: say hola, list, op Steve)">
+                                    <button id="btn-console-send" class="primary-btn"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-send"></use></svg>Enviar</button>
+                                </div>
+                            </section>
+
+                            <aside class="console-side">
+                                <section class="card">
+                                    <h3 class="card-title">Ajustes del servidor</h3>
+
+                                    <div class="field-group">
+                                        <label for="server-icon-input">Ícono</label>
+                                        <div class="icon-picker" id="icon-dropzone">
+                                            <div class="icon-preview">
+                                                <img id="server-icon-preview" alt="Vista previa del ícono" hidden>
+                                                <svg class="icon icon-preview-empty" id="server-icon-empty" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-upload"></use></svg>
+                                            </div>
+                                            <div class="icon-picker-text">
+                                                <button type="button" id="btn-pick-icon" class="secondary-btn btn-sm">Elegir imagen</button>
+                                                <span id="server-icon-name" class="muted">PNG, JPG o WebP · se ajusta a 64x64. También puedes arrastrarla aquí.</span>
+                                            </div>
+                                            <input type="file" id="server-icon-input" class="visually-hidden" accept="image/png,image/jpeg,image/webp">
+                                        </div>
+                                        <button id="btn-upload-icon" class="secondary-btn btn-block"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-upload"></use></svg>Subir ícono</button>
+                                    </div>
+
+                                    <div class="field-group">
+                                        <label for="motd-input">MOTD</label>
+                                        <div class="row nowrap">
+                                            <input type="text" id="motd-input" placeholder="Mensaje del día">
+                                            <button id="btn-set-motd" class="secondary-btn" title="Guardar MOTD"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-save"></use></svg>Guardar</button>
+                                        </div>
+                                    </div>
+
+                                    <div class="field-group">
+                                        <label for="port-input">Puerto</label>
+                                        <div class="row nowrap">
+                                            <input type="number" id="port-input" placeholder="25565">
+                                            <button id="btn-set-port" class="secondary-btn" title="Guardar puerto"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-save"></use></svg>Guardar</button>
+                                        </div>
+                                    </div>
+                                </section>
+
+                                <section class="card server-only" id="card-pw-sync">
+                                    <h3 class="card-title">Sincronizar con el pack</h3>
+                                    <p class="card-desc">
+                                        Actualiza mods y plugins del pack en <b>este</b> servidor.
+                                        <b>No publica nada</b> para los jugadores.
+                                    </p>
+                                    <button id="btn-pw-sync-server" class="primary-btn btn-block"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-refresh-cw"></use></svg>Sincronizar con el servidor</button>
+                                </section>
+                            </aside>
                         </div>
                     </div>
-
                     <div id="tab-packwiz" class="tab-pane hidden">
+                        <div class="stack">
 
-                        <!-- GESTIÓN DE MODS -->
-                        <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 20px; margin-bottom: 20px;">
+                            <!-- AÑADIR / SUBIR / QUITAR -->
+                            <div class="cards-grid">
 
-                            <!-- AÑADIR MOD (MODRINTH / CF) -->
-                            <div style="background: #313244; padding: 20px; border-radius: 8px;">
-                                <h3 style="margin-top:0; color: #a6e3a1;">➕ Buscar / Añadir</h3>
-                                <p style="color: #cdd6f4; font-size: 0.85em; margin-bottom: 10px;">URL o Nombre</p>
-                                <div style="display: flex; gap: 10px; margin-bottom: 8px;">
-                                    <input type="text" id="pw-add-input"
-                                        placeholder="Ej: sodium o link directo (CurseForge)"
-                                        style="flex: 1; padding: 8px;">
-                                    <button id="btn-pw-add" class="primary-btn"
-                                        style="background: #a6e3a1; color: #11111b;">Añadir</button>
+                                <div class="card">
+                                    <h3 class="card-title">Buscar o añadir</h3>
+                                    <p class="card-desc">Nombre del mod o enlace directo.</p>
+                                    <div class="stack">
+                                        <div class="row">
+                                            <input type="text" id="pw-add-input" aria-label="Nombre o enlace del mod"
+                                                placeholder="Ej: sodium o enlace de CurseForge">
+                                            <button id="btn-pw-add" class="primary-btn"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-plus"></use></svg>Añadir</button>
+                                        </div>
+                                        <label for="pw-add-category">Destino</label>
+                                        <select id="pw-add-category">
+                                            <option value="auto">Automático (detectar tipo)</option>
+                                            <option value="mods">Mods</option>
+                                            <option value="resourcepacks">Resourcepacks</option>
+                                            <option value="shaderpacks">Shaderpacks</option>
+                                            <option value="config">Config</option>
+                                            <option value="root">Raíz</option>
+                                            <option value="custom">Carpeta personalizada...</option>
+                                        </select>
+                                        <input type="text" id="pw-add-category-custom" placeholder="nombre-de-carpeta"
+                                            class="hidden">
+                                        <small>Automático usa Modrinth/CurseForge. Para enlaces directos o para forzar el destino, elige la carpeta.</small>
+                                    </div>
                                 </div>
-                                <label style="font-size: 0.8em; color: #a6adc8;">Destino</label>
-                                <select id="pw-add-category" style="width:100%; padding:8px; margin-top:4px;">
-                                    <option value="auto">🤖 Automático (detectar tipo)</option>
-                                    <option value="mods">📦 Mods</option>
-                                    <option value="resourcepacks">🎨 Resourcepacks</option>
-                                    <option value="shaderpacks">🔮 Shaderpacks</option>
-                                    <option value="config">⚙️ Config</option>
-                                    <option value="root">📄 Raíz</option>
-                                    <option value="custom">✏️ Carpeta personalizada...</option>
-                                </select>
-                                <input type="text" id="pw-add-category-custom" placeholder="nombre-de-carpeta"
-                                    class="hidden" style="width:100%; padding:8px; margin-top:6px;">
-                                <p style="color:#6c7086; font-size:0.75em; margin: 8px 0 0;">
-                                    "Automático" deja que packwiz detecte mods/resourcepacks/shaders vía
-                                    Modrinth/CurseForge.
-                                    Para links directos (no Modrinth/CurseForge) o si querés forzar el destino, elegilo
-                                    acá.
-                                </p>
-                            </div>
 
-                            <!-- ELIMINAR MOD -->
-                            <div style="background: #313244; padding: 20px; border-radius: 8px;">
-                                <h3 style="margin-top:0; color: #f38ba8;">🗑️ Mover a la papelera</h3>
-                                <p style="color: #cdd6f4; font-size: 0.85em; margin-bottom: 10px;">Nombre exacto</p>
-                                <div style="display: flex; gap: 10px;">
-                                    <input type="text" id="pw-remove-input" placeholder="Ej: sodium"
-                                        style="flex: 1; padding: 8px;">
-                                    <button id="btn-pw-remove" class="primary-btn"
-                                        style="background: #f38ba8; color: #11111b;">Mover a la papelera</button>
+                                <div class="card">
+                                    <h3 class="card-title">Subir custom</h3>
+                                    <p class="card-desc">Sube un .jar, .zip o un archivo de configuración (.json, .txt…) al pack.</p>
+                                    <div class="stack">
+                                        <div class="row">
+                                            <input type="file" id="pw-upload-custom" accept=".jar,.zip" aria-label="Archivo .jar o .zip">
+                                            <button id="btn-pw-upload-custom" class="primary-btn"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-upload"></use></svg>Subir</button>
+                                        </div>
+                                        <label for="pw-upload-custom-category">Carpeta</label>
+                                        <select id="pw-upload-custom-category">
+                                            <option value="mods">Mods</option>
+                                            <option value="resourcepacks">Resourcepacks</option>
+                                            <option value="shaderpacks">Shaderpacks</option>
+                                            <option value="config">Config</option>
+                                            <option value="lumineria-defaults">Valores iniciales del launcher (options.txt)</option>
+                                            <option value="root">Raíz</option>
+                                            <option value="custom">Carpeta personalizada...</option>
+                                        </select>
+                                        <input type="text" id="pw-upload-custom-category-custom" placeholder="nombre-de-carpeta"
+                                            class="hidden">
+                                    </div>
+                                </div>
+
+                                <div class="card">
+                                    <h3 class="card-title">Quitar mod</h3>
+                                    <p class="card-desc">Nombre exacto del archivo o mod.</p>
+                                    <div class="row">
+                                        <input type="text" id="pw-remove-input" aria-label="Nombre exacto del mod a quitar" placeholder="Ej: sodium">
+                                        <button id="btn-pw-remove" class="btn-danger"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-trash"></use></svg>Quitar mod</button>
+                                    </div>
                                 </div>
                             </div>
 
-                            <!-- AÑADIR MOD CUSTOM (NUEVO) -->
-                            <div style="background: #313244; padding: 20px; border-radius: 8px;">
-                                <h3 style="margin-top:0; color: #f9e2af;">⬆️ Subir Custom</h3>
-                                <p style="color: #cdd6f4; font-size: 0.85em; margin-bottom: 10px;">Sube un .jar/.zip
-                                    manual</p>
-                                <div style="display: flex; gap: 10px; margin-bottom: 8px;">
-                                    <input type="file" id="pw-upload-custom" accept=".jar,.zip"
-                                        style="flex: 1; padding: 8px; color: #cdd6f4; background: #1e1e2e; border: 1px solid #45475a; border-radius: 4px;">
-                                    <button id="btn-pw-upload-custom" class="primary-btn"
-                                        style="background: #f9e2af; color: #11111b;">Subir</button>
+                            <!-- MODS INSTALADOS -->
+                            <div class="card">
+                                <div class="toolbar">
+                                    <h3 class="card-title">Mods instalados en este pack</h3>
+                                    <button id="btn-pw-verify-deps" class="secondary-btn btn-sm spacer" title="Lee los mods del pack e instala las dependencias que les falten"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-puzzle"></use></svg>Verificar dependencias</button>
+                                    <button id="btn-pw-discover" class="secondary-btn btn-sm hidden" aria-expanded="false" aria-controls="pw-discover"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-search"></use></svg>Descubrir</button>
+                                    <button id="btn-pw-refresh-list" class="secondary-btn btn-sm"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-refresh-cw"></use></svg>Recargar lista</button>
                                 </div>
-                                <label style="font-size: 0.8em; color: #a6adc8;">Carpeta</label>
-                                <select id="pw-upload-custom-category" style="width:100%; padding:8px; margin-top:4px;">
-                                    <option value="mods">📦 Mods</option>
-                                    <option value="resourcepacks">🎨 Resourcepacks</option>
-                                    <option value="shaderpacks">🔮 Shaderpacks</option>
-                                    <option value="config">⚙️ Config</option>
-                                    <option value="root">📄 Raíz</option>
-                                    <option value="custom">✏️ Carpeta personalizada...</option>
-                                </select>
-                                <input type="text" id="pw-upload-custom-category-custom" placeholder="nombre-de-carpeta"
-                                    class="hidden" style="width:100%; padding:8px; margin-top:6px;">
+                                <p class="card-desc">Archivos del pack actual, filtrables por categoría.</p>
+                                <section id="pw-discover" class="pw-discover hidden" aria-label="Descubrir mods en Modrinth">
+                                    <div class="toolbar pw-discover-bar">
+                                        <input type="search" id="pw-discover-query" class="grow" autocomplete="off"
+                                            aria-label="Buscar mods en Modrinth" placeholder="Buscar en Modrinth (vacío = más populares)">
+                                        <select id="pw-discover-sort" aria-label="Ordenar resultados">
+                                            <option value="downloads">Populares</option>
+                                            <option value="follows">Más seguidos</option>
+                                            <option value="newest">Recientes</option>
+                                            <option value="updated">Actualizados</option>
+                                        </select>
+                                    </div>
+                                    <p id="pw-discover-status" class="pw-discover-status muted" role="status" aria-live="polite"></p>
+                                    <div id="pw-discover-grid" class="pw-discover-grid" aria-busy="false"></div>
+                                    <div class="toolbar pw-discover-more">
+                                        <button id="btn-pw-discover-more" class="secondary-btn btn-sm hidden">Cargar más</button>
+                                    </div>
+                                </section>
+                                <div class="stack">
+                                    <div id="pw-category-filters" class="toolbar"></div>
+                                    <div id="pw-mods-list-container" class="stack" style="max-height: 420px; overflow-y: auto;">
+                                        <p class="muted">Cargando listado de mods...</p>
+                                    </div>
+                                </div>
                             </div>
-                        </div>
 
-                        <!-- PUBLICAR AL SERVIDOR -->
-
-                        <div
-                            style="background: #313244; padding: 20px; border-radius: 8px; border: 1px solid #94e2d5; margin-bottom: 20px;">
-                            <h3 style="margin-top:0; color: #94e2d5;">⬇️ Sincronizar Solo con Este Servidor</h3>
-                            <p style="color: #cdd6f4; font-size: 0.85em; margin-bottom: 10px;">
-                                Actualiza los mods/plugins del pack directamente en <b>este</b> servidor (ideal para
-                                plugins de Paper
-                                u otras cosas que el cliente no necesita). <b>No publica nada para los clientes</b> ni
-                                toca el modpack público.
-                            </p>
-                            <button id="btn-pw-sync-server" class="primary-btn"
-                                style="background: #94e2d5; color: #11111b; width: 100%;">
-                                Sincronizar con el Servidor
-                            </button>
-                        </div>
-                        <div
-                            style="background: #313244; padding: 20px; border-radius: 8px; border: 1px solid #cba6f7; margin-bottom: 20px;">
-                            <h3 style="margin-top:0; color: #cba6f7;">🚀 Publicar en Web (VPS)</h3>
-                            <p style="color: #cdd6f4; font-size: 0.85em; margin-bottom: 10px;">Nombre de la carpeta
-                                (Ej: lumineria_1_21)</p>
-                            <div style="display: flex; gap: 10px;">
-                                <input type="text" id="pw-publish-input" placeholder="lumineria_1_21"
-                                    style="flex: 1; padding: 8px;">
-                                <button id="btn-pw-publish" class="primary-btn"
-                                    style="background: #cba6f7; color: #11111b;">¡Publicar!</button>
-                                <button id="btn-pw-unpublish" class="secondary-btn"
-                                    style="color: #f38ba8; border-color: #f38ba8;">🗑 Quitar</button>
-                            </div>
-                            <label style="font-size: 0.8em; color: #a6adc8; margin-top: 10px; display: block;">
-                                Imagen de portada (opcional — si no subís una nueva, se conserva la anterior)
-                            </label>
-                            <input type="file" id="pw-publish-image" accept="image/png,image/jpeg,image/webp"
-                                style="margin-top: 5px; color: #cdd6f4;">
-
-                            <label for="pw-publish-featured"
-                                style="font-size: 0.85em; color: #cdd6f4; margin-top: 12px; display: flex; align-items: center; gap: 8px;">
-                                <input type="checkbox" id="pw-publish-featured">
-                                Pack destacado de "Jugar ahora" (solo uno; reemplaza al anterior)
-                            </label>
-                            <div style="display: flex; gap: 10px; margin-top: 8px;">
-                                <input type="text" id="pw-publish-server-address" aria-label="Dirección del servidor"
-                                    placeholder="mc.lumineria.org (servidor, opcional)" style="flex: 1; padding: 8px;">
-                                <input type="number" id="pw-publish-server-port" aria-label="Puerto del servidor"
-                                    placeholder="25565" min="1" max="65535" style="width: 100px; padding: 8px;">
-                            </div>
-                        </div>
-
-                        <!-- 👇 LISTADO DINÁMICO DE MODS INSTALADOS 👇 -->
-                        <div style="margin-top: 20px; background: #313244; padding: 20px; border-radius: 8px;">
-                            <h3
-                                style="margin-top:0; color: #cba6f7; display: flex; justify-content: space-between; align-items: center;">
-                                📦 Mods Instalados en este Pack
-                                <button id="btn-pw-refresh-list" class="secondary-btn"
-                                    style="font-size: 0.8rem; padding: 5px 10px;">↻ Recargar Lista</button>
-                            </h3>
-                            <div id="pw-category-filters" style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;"></div>
-                            <div id="pw-mods-list-container"
-                                style="max-height: 250px; overflow-y: auto; background: #1e1e2e; padding: 10px; border-radius: 5px; border: 1px solid #45475a;">
-                                <p style="color: #6c7086; text-align: center; margin: 20px 0;">Cargando listado de
-                                    mods...</p>
-                            </div>
-                        </div>
-                        <div
-                            style="margin-top: 20px; background: #1e1e2e; border: 1px solid #45475a; border-radius: 8px; padding: 10px;">
-                            <div
-                                style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #313244; padding-bottom: 5px; margin-bottom: 10px;">
-                                <span style="color: #a6adc8; font-size: 0.85em; font-weight: bold;">Terminal de
-                                    Packwiz</span>
-                                <button id="btn-clear-pw-console"
-                                    style="background: none; border: none; color: #f38ba8; cursor: pointer; font-size: 0.85em;">Limpiar</button>
-                            </div>
-                            <div id="packwiz-console" class="terminal"
-                                style="height: 150px; font-size: 0.85em; color: #a6e3a1; overflow-y: auto; white-space: pre-wrap;">
-                                Esperando comandos...</div>
+                            <!-- REGISTRO DE PACKWIZ (colapsado) -->
+                            <details class="card">
+                                <summary class="card-title">Registro de packwiz</summary>
+                                <div class="toolbar">
+                                    <p class="card-desc spacer">Salida de los comandos de packwiz.</p>
+                                    <button id="btn-clear-pw-console" class="secondary-btn btn-sm">Limpiar</button>
+                                </div>
+                                <div id="packwiz-console" class="terminal" style="height: 150px;">Esperando comandos...</div>
+                            </details>
                         </div>
                     </div>
+
+                    <div id="tab-publish" class="tab-pane hidden">
+    <!-- DESTINO DE PUBLICACION -->
+    <div class="card">
+        <h3 class="card-title"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-globe"></use></svg>Destino de publicación</h3>
+        <p class="card-desc">Dónde se publica el modpack para los jugadores. Se configura en Config. de publicación.</p>
+        <div class="stack">
+            <div class="row">
+                <span id="pub-dest-text" class="grow">Sin datos todavía</span>
+                <span id="pub-dest-state" class="chip">Comprobando…</span>
+            </div>
+            <div class="row">
+                <a id="pub-dest-link" class="hidden" target="_blank" rel="noopener"></a>
+                <button id="btn-pub-change-dest" class="secondary-btn btn-sm spacer"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-settings"></use></svg>Cambiar destino</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- PUBLICAR ESTE PACK -->
+    <div class="card">
+        <h3 class="card-title"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-upload"></use></svg>Publicar este pack</h3>
+        <p class="card-desc">Publica el modpack de este servidor para que los jugadores lo descarguen desde el launcher.</p>
+        <div class="stack">
+            <div class="stack">
+                <label for="pw-publish-input">Carpeta pública</label>
+                <input type="text" id="pw-publish-input" placeholder="lumineria_1_21">
+                <small class="muted">Nombre de la carpeta del modpack en la web, por ejemplo lumineria_1_21.</small>
+            </div>
+
+            <div class="stack">
+                <label for="pw-publish-image">Portada (opcional)</label>
+                <div class="cover-preview" id="pw-publish-image-preview" data-empty="true"><img alt="Vista previa de la portada"><span>Sin portada nueva</span></div>
+                <input type="file" id="pw-publish-image" accept="image/png,image/jpeg,image/webp">
+                <small class="muted">Si no subes una nueva, se conserva la anterior.</small>
+            </div>
+
+            <div class="stack">
+                <div class="row">
+                    <input type="checkbox" id="pw-publish-featured">
+                    <label for="pw-publish-featured">Destacado en "Jugar ahora"</label>
+                </div>
+                <small class="muted">Solo un pack puede estar destacado; marcarlo reemplaza al anterior.</small>
+            </div>
+
+            <div class="stack">
+                <label for="pw-publish-server-address">Servidor asociado (opcional)</label>
+                <div class="row">
+                    <input type="text" id="pw-publish-server-address" aria-label="Dirección del servidor"
+                        placeholder="mc.lumineria.org">
+                    <input type="number" id="pw-publish-server-port" aria-label="Puerto del servidor"
+                        placeholder="25565" min="1" max="65535">
+                </div>
+                <small class="muted">Dirección y puerto del servidor al que conecta el pack. Déjalo vacío si no aplica.</small>
+            </div>
+
+            <div class="row">
+                <button id="btn-pw-publish" class="primary-btn"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-upload"></use></svg>Publicar</button>
+                <button id="btn-pw-unpublish" class="btn-danger"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-trash"></use></svg>Quitar publicación</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- VISTA PREVIA DE LO QUE SE PUBLICARÁ -->
+    <aside class="card publish-preview" id="publish-preview" aria-label="Vista previa de la publicación">
+        <h3 class="card-title"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-eye"></use></svg>Vista previa</h3>
+        <p class="card-desc">Así verán el pack los jugadores en el launcher. Se actualiza mientras escribes.</p>
+
+        <div class="pv-launcher">
+            <div class="pv-cover">
+                <img id="pv-cover-img" alt="Portada del modpack" hidden>
+                <span id="pv-cover-empty">Se usará la portada anterior o la de por defecto</span>
+                <span class="chip pv-featured hidden" id="pv-featured">Destacado</span>
+            </div>
+            <div class="pv-body">
+                <h4 id="pv-title" class="pv-title"></h4>
+                <div class="pv-chips" id="pv-chips"></div>
+                <div class="pv-server muted" id="pv-server"></div>
+                <div class="pv-play" aria-hidden="true">Jugar</div>
+            </div>
+        </div>
+
+        <h4 class="pv-sub">Comprobaciones</h4>
+        <ul class="pv-checks" id="pv-checks"></ul>
+
+        <h4 class="pv-sub">Enlaces públicos</h4>
+        <ul class="pv-urls" id="pv-urls"></ul>
+
+        <details class="pv-json" open>
+            <summary>Entrada en modpacks.json</summary>
+            <pre id="pv-json"></pre>
+            <button type="button" id="btn-pv-copy" class="btn-ghost btn-sm">Copiar JSON</button>
+            <small class="muted">Al publicar, el agente añade también version_id, java_version y loader_url.</small>
+        </details>
+
+        <details class="pv-json" open>
+            <summary>pack.toml de packwiz (lo que lee el launcher)</summary>
+            <p class="pv-note muted" id="pv-packtoml-hint"></p>
+            <pre id="pv-packtoml">Cargando...</pre>
+        </details>
+    </aside>
+</div>
 
                     <div id="tab-velocity-plugins" class="tab-pane hidden">
-                        <div
-                            style="background: #313244; padding: 20px; border-radius: 8px; margin-bottom: 20px; border: 1px solid #45475a;">
-                            <h3 style="margin-top:0; color:#a6adc8;">ℹ️ Cómo funciona esto</h3>
-                            <p style="color:#cdd6f4; font-size:0.85em; margin:0;">
-                                Esta sección descarga plugins directo desde Modrinth/GitHub/URL, sin pasar por Packwiz —
-                                ideal para plugins que no necesitás distribuir a los clientes. Se descargan
-                                automáticamente
-                                <strong>la próxima vez que el servidor arranque o se reinicie</strong>.
-                                En Paper/Folia convive con Packwiz (para mods de cliente, resourcepacks, o si preferís
-                                publicar modpack).
-                            </p>
-                        </div>
+                        <div class="stack">
 
-                        <div style="background: #313244; padding: 20px; border-radius: 8px; margin-bottom: 15px;">
-                            <label style="font-size: 0.85em; color:#cdd6f4;">Versión de Minecraft de referencia
-                                (opcional, para filtrar compatibilidad en Modrinth)</label>
-                            <div style="display:flex; gap:10px; margin-top:8px;">
-                                <input type="text" id="vp-mc-version-hint" placeholder="Ej: 1.21.1"
-                                    style="flex:1; padding:8px;">
-                                <button id="btn-vp-save-mc-hint" class="secondary-btn">Guardar</button>
+                            <div class="card">
+                                <h3 class="card-title">Cómo funciona</h3>
+                                <p class="card-desc">
+                                    Descarga plugins directo desde Modrinth, GitHub o una URL, sin pasar por Packwiz.
+                                    Se instalan automáticamente en el <strong>próximo arranque o reinicio</strong> del servidor.
+                                    En Paper/Folia convive con Packwiz.
+                                </p>
                             </div>
-                            <p style="color:#6c7086; font-size:0.75em; margin: 8px 0 0;">
-                                Velocity no tiene "versión de Minecraft" propia. Esto le pasa una referencia opcional al
-                                buscador
-                                de Modrinth para plugins que filtran por versión de juego. Dejalo vacío si no hace
-                                falta.
-                            </p>
-                        </div>
 
-                        <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 20px; margin-bottom: 20px;">
-                            <div style="background: #313244; padding: 20px; border-radius: 8px;">
-                                <h3 style="margin-top:0; color: #a6e3a1;">🟢 Modrinth</h3>
-                                <p style="color: #cdd6f4; font-size: 0.8em;">Slug o ID del proyecto (ej: luckperms)</p>
-                                <div style="display:flex; gap:8px;">
-                                    <input type="text" id="vp-add-modrinth" placeholder="luckperms"
-                                        style="flex:1; padding:8px;">
-                                    <button id="btn-vp-add-modrinth" class="primary-btn"
-                                        style="background:#a6e3a1; color:#11111b;">+</button>
+                            <div class="card">
+                                <h3 class="card-title">Versión de Minecraft de referencia (opcional)</h3>
+                                <p class="card-desc">
+                                    Filtra la compatibilidad en Modrinth. Velocity no tiene versión propia; déjalo vacío si no hace falta.
+                                </p>
+                                <div class="row">
+                                    <input type="text" id="vp-mc-version-hint" aria-label="Versión de Minecraft de referencia"
+                                        placeholder="Ej: 1.21.1">
+                                    <button id="btn-vp-save-mc-hint" class="secondary-btn"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-save"></use></svg>Guardar</button>
                                 </div>
                             </div>
-                            <div style="background: #313244; padding: 20px; border-radius: 8px;">
-                                <h3 style="margin-top:0; color: #89b4fa;">🐙 GitHub Releases</h3>
-                                <p style="color: #cdd6f4; font-size: 0.8em;">autor/repositorio</p>
-                                <div style="display:flex; gap:8px;">
-                                    <input type="text" id="vp-add-github" placeholder="autor/repo"
-                                        style="flex:1; padding:8px;">
-                                    <button id="btn-vp-add-github" class="primary-btn"
-                                        style="background:#89b4fa; color:#11111b;">+</button>
-                                </div>
-                            </div>
-                            <div style="background: #313244; padding: 20px; border-radius: 8px;">
-                                <h3 style="margin-top:0; color: #fab387;">🔗 URL Directa</h3>
-                                <p style="color: #cdd6f4; font-size: 0.8em;">Link terminado en .jar</p>
-                                <div style="display:flex; gap:8px;">
-                                    <input type="text" id="vp-add-direct" placeholder="https://.../plugin.jar"
-                                        style="flex:1; padding:8px;">
-                                    <button id="btn-vp-add-direct" class="primary-btn"
-                                        style="background:#fab387; color:#11111b;">+</button>
-                                </div>
-                            </div>
-                        </div>
 
-                        <div style="background: #313244; padding: 20px; border-radius: 8px;">
-                            <h3
-                                style="margin-top:0; color: #cba6f7; display:flex; justify-content:space-between; align-items:center;">
-                                🔌 Plugins Configurados
-                                <button id="btn-vp-refresh" class="secondary-btn"
-                                    style="font-size:0.8rem; padding:5px 10px;">↻ Recargar</button>
-                            </h3>
-                            <div id="vp-plugins-list"
-                                style="max-height: 350px; overflow-y: auto; background:#1e1e2e; padding:10px; border-radius:5px; border:1px solid #45475a;">
-                                <p style="color:#6c7086; text-align:center; margin:20px 0;">Cargando...</p>
+                            <div class="cards-grid">
+                                <div class="card">
+                                    <h3 class="card-title">Modrinth</h3>
+                                    <p class="card-desc">Slug o ID del proyecto, por ejemplo luckperms.</p>
+                                    <div class="row">
+                                        <input type="text" id="vp-add-modrinth" aria-label="Slug o ID de Modrinth" placeholder="luckperms">
+                                        <button id="btn-vp-add-modrinth" class="primary-btn" aria-label="Añadir desde Modrinth"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-plus"></use></svg></button>
+                                    </div>
+                                </div>
+
+                                <div class="card">
+                                    <h3 class="card-title">GitHub Releases</h3>
+                                    <p class="card-desc">Repositorio con formato autor/repositorio.</p>
+                                    <div class="row">
+                                        <input type="text" id="vp-add-github" aria-label="Repositorio de GitHub" placeholder="autor/repo">
+                                        <button id="btn-vp-add-github" class="primary-btn" aria-label="Añadir desde GitHub"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-plus"></use></svg></button>
+                                    </div>
+                                </div>
+
+                                <div class="card">
+                                    <h3 class="card-title">URL directa</h3>
+                                    <p class="card-desc">Enlace http(s) que termine en .jar.</p>
+                                    <div class="row">
+                                        <input type="text" id="vp-add-direct" aria-label="URL directa del plugin" placeholder="https://.../plugin.jar">
+                                        <button id="btn-vp-add-direct" class="primary-btn" aria-label="Añadir URL directa"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-plus"></use></svg></button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="card">
+                                <div class="toolbar">
+                                    <h3 class="card-title">Plugins configurados</h3>
+                                    <button id="btn-vp-refresh" class="secondary-btn btn-sm spacer"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-refresh-cw"></use></svg>Recargar</button>
+                                </div>
+                                <p class="card-desc">Fuentes registradas para este servidor.</p>
+                                <div id="vp-plugins-list" class="stack" style="max-height: 350px; overflow-y: auto;">
+                                    <p class="muted">Cargando...</p>
+                                </div>
                             </div>
                         </div>
                     </div>
-
                     <div id="tab-updates" class="tab-pane hidden">
-                        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 20px;">
-                            <div class="server-only"
-                                style="background: #313244; padding: 20px; border-radius: 8px; border: 1px solid #89b4fa;">
-                                <h3 style="margin-top:0; color: #89b4fa;">🔧 Actualizar Compilado (Motor)</h3>
-                                <p style="color: #cdd6f4; font-size: 0.85em; margin-bottom: 15px;">
-                                    Descarga la última compilación estable del motor (jar) para la versión de Minecraft
-                                    configurada. Detiene y reinicia el servidor si estaba corriendo. No toca mods ni
-                                    plugins.
-                                </p>
-                                <button id="btn-update-engine" class="primary-btn"
-                                    style="background:#89b4fa; color:#11111b; width:100%;">Actualizar Solo el
-                                    Jar</button>
-                                <button id="btn-repair-engine" class="secondary-btn"
-                                    style="width:100%; margin-top:8px; border-color:#fab387; color:#fab387;">🔧 Reparar
-                                    (Reinstalar igual)</button>
-                            </div>
-                            <div id="card-update-mods-packwiz"
-                                style="background: #313244; padding: 20px; border-radius: 8px; border: 1px solid #cba6f7;">
-                                <h3 style="margin-top:0; color: #cba6f7;">📦 Actualizar Mods (Packwiz)</h3>
-                                <p style="color: #cdd6f4; font-size: 0.85em; margin-bottom: 15px;">
-                                    Busca versiones más nuevas de todos los mods/plugins del pack y sincroniza los
-                                    archivos
-                                    actualizados al servidor. No toca el jar del motor.
-                                </p>
-                                <button id="btn-update-mods" class="primary-btn"
-                                    style="background:#cba6f7; color:#11111b; width:100%;">Actualizar Solo los
-                                    Mods</button>
-                            </div>
-                            <div id="card-update-plugins-velocity" class="hidden"
-                                style="background: #313244; padding: 20px; border-radius: 8px; border: 1px solid #cba6f7;">
-                                <h3 style="margin-top:0; color: #cba6f7;">🔌 Actualizar Plugins (Velocity)</h3>
-                                <p style="color: #cdd6f4; font-size: 0.85em; margin-bottom: 15px;">
-                                    Vuelve a chequear Modrinth/GitHub/enlaces directos y descarga versiones nuevas.
-                                    Detiene y reinicia el servidor si estaba corriendo.
-                                </p>
-                                <button id="btn-update-velocity-plugins" class="primary-btn"
-                                    style="background:#cba6f7; color:#11111b; width:100%;">Actualizar Plugins
-                                    Ahora</button>
-                            </div>
-                        </div>
+                        <div class="stack">
+                            <div class="cards-grid">
+                                <section class="card server-only">
+                                    <h3 class="card-title">Motor</h3>
+                                    <p class="card-desc">
+                                        Descarga la última versión estable del jar para tu versión de Minecraft.
+                                        Detiene y reinicia el servidor si estaba activo. No toca mods ni plugins.
+                                    </p>
+                                    <div class="stack">
+                                        <button id="btn-update-engine" class="primary-btn btn-block"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-refresh-cw"></use></svg>Actualizar jar</button>
+                                        <button id="btn-repair-engine" class="secondary-btn btn-block">Reparar</button>
+                                    </div>
+                                </section>
 
-                        <div class="server-only"
-                            style="background: #313244; padding: 20px; border-radius: 8px; border: 1px solid #45475a; margin-bottom: 20px;">
-                            <h3 style="margin-top:0; color: #a6e3a1;">🔄 Actualizar Todo</h3>
-                            <p style="color: #cdd6f4; font-size: 0.85em; margin-bottom: 15px;">
-                                Hace las dos cosas en un solo paso: mods/plugins primero, motor después.
-                            </p>
-                            <button id="btn-update-all" class="primary-btn"
-                                style="background:#a6e3a1; color:#11111b; width:100%;">Actualizar Todo</button>
-                        </div>
+                                <section id="card-update-mods-packwiz" class="card">
+                                    <h3 class="card-title">Mods</h3>
+                                    <p class="card-desc">
+                                        Busca versiones nuevas de los mods del pack y sincroniza los archivos con el
+                                        servidor. No toca el jar.
+                                    </p>
+                                    <button id="btn-update-mods" class="primary-btn btn-block"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-refresh-cw"></use></svg>Actualizar mods</button>
+                                </section>
 
-                        <div style="background: #1e1e2e; border: 1px solid #45475a; border-radius: 8px; padding: 10px;">
-                            <div
-                                style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #313244; padding-bottom: 5px; margin-bottom: 10px;">
-                                <span style="color: #a6adc8; font-size: 0.85em; font-weight: bold;">Registro de
-                                    Actualizaciones</span>
-                                <button id="btn-clear-update-console"
-                                    style="background: none; border: none; color: #f38ba8; cursor: pointer; font-size: 0.85em;">Limpiar</button>
+                                <section id="card-update-plugins-velocity" class="card hidden">
+                                    <h3 class="card-title">Plugins</h3>
+                                    <p class="card-desc">
+                                        Busca versiones nuevas en Modrinth, GitHub y enlaces directos. Detiene y
+                                        reinicia el servidor si estaba activo.
+                                    </p>
+                                    <button id="btn-update-velocity-plugins" class="primary-btn btn-block"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-refresh-cw"></use></svg>Actualizar plugins</button>
+                                </section>
                             </div>
-                            <div id="update-console" class="terminal"
-                                style="height: 300px; font-size: 0.85em; color: #a6e3a1; overflow-y: auto; white-space: pre-wrap;">
-                                Esperando actualizaciones...</div>
+
+                            <section class="card server-only">
+                                <div class="toolbar">
+                                    <div>
+                                        <h3 class="card-title">Actualizar todo</h3>
+                                        <p class="card-desc">Mods o plugins primero, motor después.</p>
+                                    </div>
+                                    <button id="btn-update-all" class="primary-btn spacer"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-refresh-cw"></use></svg>Actualizar todo</button>
+                                </div>
+                            </section>
+
+                            <section class="card">
+                                <div class="toolbar">
+                                    <span class="muted">Registro de actualizaciones</span>
+                                    <button id="btn-clear-update-console" class="btn-ghost btn-sm spacer">Limpiar</button>
+                                </div>
+                                <div id="update-console" class="terminal"
+                                    style="height: 300px; overflow-y: auto; white-space: pre-wrap; padding: 12px;">Esperando actualizaciones...</div>
+                            </section>
                         </div>
                     </div>
 
                     <div id="tab-backups" class="tab-pane hidden">
-                        <section class="backups-card">
-                            <h3>Copias del mundo</h3>
-                            <p id="backups-hint" class="backups-hint" role="status"></p>
-                            <div class="backups-create">
+                        <section class="card">
+                            <h3 class="card-title">Copias del mundo</h3>
+                            <p id="backups-hint" class="card-desc backups-hint" role="status"></p>
+                            <div class="row">
                                 <input type="text" id="backup-name-input" maxlength="64"
                                     aria-label="Nombre de la copia" placeholder="Nombre de la copia">
-                                <button id="btn-backup-create" class="primary-btn">Crear copia</button>
-                                <button id="btn-backups-refresh" class="secondary-btn">↻ Actualizar</button>
+                                <button id="btn-backup-create" class="primary-btn"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-plus"></use></svg>Crear copia</button>
+                                <button id="btn-backups-refresh" class="secondary-btn"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-refresh-cw"></use></svg>Actualizar</button>
                             </div>
                             <ul id="backups-list" class="backups-list"></ul>
                         </section>
                     </div>
 
                     <div id="tab-config" class="tab-pane hidden">
-                        <div style="display: flex; gap: 10px; margin-bottom: 15px;">
-                            <button id="btn-explorer-packwiz" class="tab-btn active" style="border-radius: 6px;">📦
-                                Modpack (Packwiz)</button>
-                            <button id="btn-explorer-server" class="tab-btn" style="border-radius: 6px;">🗄️ Carpeta del
-                                Servidor</button>
-                        </div>
+    <div class="stack">
+        <div class="fx-scope" role="group" aria-label="Ámbito de archivos">
+            <button id="btn-explorer-packwiz" type="button" class="tab-btn fx-scope-btn active" aria-pressed="true"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-package"></use></svg>Modpack</button>
+            <button id="btn-explorer-server" type="button" class="tab-btn fx-scope-btn" aria-pressed="false"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-server"></use></svg>Servidor</button>
+        </div>
 
-                        <!-- EXPLORADOR: MODPACK -->
-                        <div id="explorer-panel-packwiz" style="display: flex; gap: 20px; height: 450px;">
-                            <div
-                                style="flex: 1; background: #1e1e2e; border: 1px solid #45475a; border-radius: 8px; padding: 10px; overflow-y: auto;">
-                                <div
-                                    style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #313244; padding-bottom: 5px; margin-bottom: 10px;">
-                                    <h4 style="margin: 0; color: #a6adc8;">🗂️ Archivos de Packwiz</h4>
-                                    <button id="btn-pw-refresh-tree"
-                                        style="background: none; border: none; color: #89b4fa; cursor: pointer; font-size: 1rem;">↻</button>
-                                </div>
-                                <div id="pw-file-tree" style="font-size: 0.9em; user-select: none;">
-                                    <p style="color: #6c7086; text-align: center;">Cargando árbol...</p>
-                                </div>
-                            </div>
-
-                            <div
-                                style="flex: 1; background: #313244; border-radius: 8px; padding: 20px; display: flex; flex-direction: column;">
-                                <div
-                                    style="background: #1e1e2e; padding: 8px; border-radius: 4px; border: 1px solid #89b4fa; margin-bottom: 15px;">
-                                    <strong id="pw-selected-path" style="color: #a6e3a1; font-family: monospace;">/
-                                        (Raíz)</strong>
-                                </div>
-
-                                <div id="pw-folder-panel" style="display: flex; flex-direction: column; flex: 1;">
-                                    <h3 style="margin-top:0; color: #89b4fa;">📁 Gestión de Carpeta</h3>
-                                    <label style="font-size: 0.8em; color: #a6adc8; margin-bottom: 5px;">Selecciona
-                                        múltiples archivos para subir aquí:</label>
-                                    <input type="file" id="pw-upload-input" multiple
-                                        accept=".jar,.zip,.toml,.json,.conf,.txt,.properties"
-                                        style="color: #cdd6f4; padding: 10px; background: #1e1e2e; border-radius: 4px; border: 1px solid #45475a; margin-bottom: 10px;">
-                                    <button id="btn-pw-upload" class="primary-btn"
-                                        style="background: #89b4fa; color: #11111b; width: 100%; margin-bottom: 15px;">Subir
-                                        a esta carpeta</button>
-                                    <div style="display: flex; gap: 10px; margin-top: auto;">
-                                        <button id="btn-pw-create-dir" class="secondary-btn"
-                                            style="flex: 1; border-color: #a6e3a1; color: #a6e3a1;">+ Nueva
-                                            Carpeta</button>
-                                        <button id="btn-pw-delete-dir" class="secondary-btn hidden"
-                                            style="flex: 1; border-color: #f38ba8; color: #f38ba8;">🗑 Carpeta a la
-                                            papelera</button>
-                                    </div>
-                                </div>
-
-                                <div id="pw-file-panel" class="hidden"
-                                    style="display: flex; flex-direction: column; flex: 1;">
-                                    <h3 style="margin-top:0; color: #f9e2af;">📄 Editor de Archivo</h3>
-                                    <textarea id="pw-file-editor" spellcheck="false"
-                                        style="flex: 1; background: #1e1e2e; color: #cdd6f4; border: 1px solid #45475a; border-radius: 4px; padding: 10px; font-family: monospace; resize: none; margin-bottom: 10px;"></textarea>
-                                    <div style="display: flex; gap: 10px;">
-                                        <button id="btn-pw-save-file" class="primary-btn"
-                                            style="flex: 1; background: #a6e3a1; color: #11111b;">Guardar
-                                            Cambios</button>
-                                        <button id="btn-pw-delete-file" class="secondary-btn"
-                                            style="color: #f38ba8; border-color: #f38ba8;">🗑 Mover a la papelera</button>
-                                    </div>
-                                </div>
-
-                                <div style="border-top: 1px solid #45475a; padding-top: 15px; margin-top: 15px;">
-                                    <button id="btn-pw-publish-quick" class="primary-btn"
-                                        style="background: #cba6f7; color: #11111b; width: 100%;">🚀 Sincronizar
-                                        Modpack</button>
-                                </div>
-                            </div>
-                        </div>
-
-                        <!-- EXPLORADOR: CARPETA DEL SERVIDOR -->
-                        <div id="explorer-panel-server" class="hidden" style="display: flex; gap: 20px; height: 450px;">
-                            <div
-                                style="flex: 1; background: #1e1e2e; border: 1px solid #45475a; border-radius: 8px; padding: 10px; overflow-y: auto;">
-                                <div
-                                    style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #313244; padding-bottom: 5px; margin-bottom: 10px;">
-                                    <h4 style="margin: 0; color: #a6adc8;">🗄️ Archivos del Servidor</h4>
-                                    <button id="btn-sv-refresh-tree"
-                                        style="background: none; border: none; color: #89b4fa; cursor: pointer; font-size: 1rem;">↻</button>
-                                </div>
-                                <p style="color: #6c7086; font-size: 0.8em; margin: 0 0 10px;">No se muestran
-                                    <code>packwiz/</code>, <code>libraries/</code> ni <code>cache/</code> (se gestionan
-                                    aparte o son muy pesadas).
-                                </p>
-                                <div id="sv-file-tree" style="font-size: 0.9em; user-select: none;">
-                                    <p style="color: #6c7086; text-align: center;">Cargando árbol...</p>
-                                </div>
-                            </div>
-
-                            <div
-                                style="flex: 1; background: #313244; border-radius: 8px; padding: 20px; display: flex; flex-direction: column;">
-                                <div
-                                    style="background: #1e1e2e; padding: 8px; border-radius: 4px; border: 1px solid #fab387; margin-bottom: 15px;">
-                                    <strong id="sv-selected-path" style="color: #a6e3a1; font-family: monospace;">/
-                                        (Raíz)</strong>
-                                </div>
-
-                                <div id="sv-folder-panel" style="display: flex; flex-direction: column; flex: 1;">
-                                    <h3 style="margin-top:0; color: #fab387;">📁 Gestión de Carpeta</h3>
-                                    <p style="color: #f38ba8; font-size: 0.8em;">⚠️ Editar/borrar archivos acá puede
-                                        romper el servidor. Detenelo antes de tocar el jar o
-                                        <code>server.properties</code> en caliente.
-                                    </p>
-                                    <label style="font-size: 0.8em; color: #a6adc8; margin-bottom: 5px;">Selecciona
-                                        múltiples archivos para subir aquí:</label>
-                                    <input type="file" id="sv-upload-input" multiple
-                                        style="color: #cdd6f4; padding: 10px; background: #1e1e2e; border-radius: 4px; border: 1px solid #45475a; margin-bottom: 10px;">
-                                    <button id="btn-sv-upload" class="primary-btn"
-                                        style="background: #fab387; color: #11111b; width: 100%; margin-bottom: 15px;">Subir
-                                        a esta carpeta</button>
-                                    <div style="display: flex; gap: 10px; margin-top: auto;">
-                                        <button id="btn-sv-create-dir" class="secondary-btn"
-                                            style="flex: 1; border-color: #a6e3a1; color: #a6e3a1;">+ Nueva
-                                            Carpeta</button>
-                                        <button id="btn-sv-delete-dir" class="secondary-btn hidden"
-                                            style="flex: 1; border-color: #f38ba8; color: #f38ba8;">🗑 Carpeta a la
-                                            papelera</button>
-                                    </div>
-                                </div>
-
-                                <div id="sv-file-panel" class="hidden"
-                                    style="display: flex; flex-direction: column; flex: 1;">
-                                    <h3 style="margin-top:0; color: #f9e2af;">📄 Editor de Archivo</h3>
-                                    <textarea id="sv-file-editor" spellcheck="false"
-                                        style="flex: 1; background: #1e1e2e; color: #cdd6f4; border: 1px solid #45475a; border-radius: 4px; padding: 10px; font-family: monospace; resize: none; margin-bottom: 10px;"></textarea>
-                                    <div style="display: flex; gap: 10px;">
-                                        <button id="btn-sv-save-file" class="primary-btn"
-                                            style="flex: 1; background: #a6e3a1; color: #11111b;">Guardar
-                                            Cambios</button>
-                                        <button id="btn-sv-delete-file" class="secondary-btn"
-                                            style="color: #f38ba8; border-color: #f38ba8;">🗑 Mover a la papelera</button>
-                                    </div>
-                                </div>
-
-                                <div style="border-top: 1px solid #45475a; padding-top: 15px; margin-top: 15px;">
-                                    <button id="btn-sv-open-os" class="secondary-btn" style="width: 100%;">📂 Abrir en
-                                        el Explorador del SO</button>
-                                </div>
-                            </div>
-                        </div>
+        <!-- EXPLORADOR: MODPACK -->
+        <div id="explorer-panel-packwiz" class="fx-layout">
+            <section class="card fx-browser">
+                <div class="fx-head">
+                    <div>
+                        <h3 class="card-title">Archivos del modpack</h3>
+                        <p class="card-desc">Carpeta packwiz: mods, configuración y recursos que se publican a los jugadores.</p>
                     </div>
+                    <div class="fx-head-actions">
+                        <button id="btn-pw-create-dir" type="button" class="secondary-btn btn-sm"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-folder"></use></svg>Nueva carpeta</button>
+                        <button id="btn-pw-refresh-tree" type="button" class="btn-ghost btn-sm"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-refresh-cw"></use></svg>Actualizar</button>
+                    </div>
+                </div>
+
+                <div id="pw-file-tree" class="fx-pane">
+                    <p class="muted">Cargando árbol...</p>
+                </div>
+
+                <div id="pw-drop-zone" class="fx-dropzone">
+                    <div class="fx-drop-text">
+                        <strong>Arrastra archivos aquí</strong>
+                        Se subirán a la carpeta que estás viendo. También puedes elegirlos desde tu equipo.
+                    </div>
+                    <input type="file" id="pw-upload-input" class="visually-hidden" multiple
+                        accept=".jar,.zip,.toml,.json,.conf,.txt,.properties">
+                    <label for="pw-upload-input" class="secondary-btn fx-pick"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-upload"></use></svg>Subir archivos</label>
+                    <button id="btn-pw-upload" type="button" class="primary-btn btn-sm" disabled><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-upload"></use></svg>Subir a esta carpeta</button>
+                </div>
+            </section>
+
+            <section class="card fx-detail">
+                <div>
+                    <span class="fx-detail-label">Ruta seleccionada</span>
+                    <code id="pw-selected-path" class="fx-path-code">/ (Raíz)</code>
+                </div>
+
+                <div id="pw-folder-panel" class="stack">
+                    <h3 class="card-title">Carpeta seleccionada</h3>
+                    <p class="fx-note">Selecciona un archivo de la lista para verlo y editarlo aquí.</p>
+                    <div class="toolbar">
+                        <button id="btn-pw-delete-dir" type="button" class="btn-danger btn-sm hidden"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-trash"></use></svg>Mover carpeta a la papelera</button>
+                    </div>
+                </div>
+
+                <div id="pw-file-panel" class="stack hidden">
+                    <h3 class="card-title">Editor de archivo</h3>
+                    <textarea id="pw-file-editor" class="fx-editor" spellcheck="false" rows="12"
+                        aria-label="Contenido del archivo"></textarea>
+                    <div class="toolbar">
+                        <button id="btn-pw-save-file" type="button" class="primary-btn"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-save"></use></svg>Guardar cambios</button>
+                        <button id="btn-pw-delete-file" type="button" class="btn-danger btn-sm spacer"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-trash"></use></svg>Mover a la papelera</button>
+                    </div>
+                </div>
+
+                <div class="fx-detail-foot">
+                    <button id="btn-pw-publish-quick" type="button" class="btn-success btn-block"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-refresh-cw"></use></svg>Sincronizar modpack</button>
+                </div>
+            </section>
+        </div>
+
+        <!-- EXPLORADOR: SERVIDOR -->
+        <div id="explorer-panel-server" class="fx-layout hidden">
+            <section class="card fx-browser">
+                <div class="fx-head">
+                    <div>
+                        <h3 class="card-title">Archivos del servidor</h3>
+                        <p class="card-desc">No se muestran <code>packwiz/</code>, <code>libraries/</code> ni <code>cache/</code> (se gestionan aparte o son muy pesadas).</p>
+                    </div>
+                    <div class="fx-head-actions">
+                        <button id="btn-sv-create-dir" type="button" class="secondary-btn btn-sm"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-folder"></use></svg>Nueva carpeta</button>
+                        <button id="btn-sv-refresh-tree" type="button" class="btn-ghost btn-sm"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-refresh-cw"></use></svg>Actualizar</button>
+                    </div>
+                </div>
+
+                <div id="sv-file-tree" class="fx-pane">
+                    <p class="muted">Cargando árbol...</p>
+                </div>
+
+                <div id="sv-drop-zone" class="fx-dropzone">
+                    <div class="fx-drop-text">
+                        <strong>Arrastra archivos aquí</strong>
+                        Se subirán a la carpeta que estás viendo. Detén el servidor antes de reemplazar el jar.
+                    </div>
+                    <input type="file" id="sv-upload-input" class="visually-hidden" multiple>
+                    <label for="sv-upload-input" class="secondary-btn fx-pick"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-upload"></use></svg>Subir archivos</label>
+                    <button id="btn-sv-upload" type="button" class="primary-btn btn-sm" disabled><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-upload"></use></svg>Subir a esta carpeta</button>
+                </div>
+            </section>
+
+            <section class="card fx-detail">
+                <div>
+                    <span class="fx-detail-label">Ruta seleccionada</span>
+                    <code id="sv-selected-path" class="fx-path-code">/ (Raíz)</code>
+                </div>
+
+                <div id="sv-folder-panel" class="stack">
+                    <h3 class="card-title">Carpeta seleccionada</h3>
+                    <p class="fx-warning"><strong>Atención:</strong> editar o borrar archivos aquí puede romper el servidor. Detenlo antes de tocar el jar o <code>server.properties</code>.</p>
+                    <div class="toolbar">
+                        <button id="btn-sv-delete-dir" type="button" class="btn-danger btn-sm hidden"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-trash"></use></svg>Mover carpeta a la papelera</button>
+                    </div>
+                </div>
+
+                <div id="sv-file-panel" class="stack hidden">
+                    <h3 class="card-title">Editor de archivo</h3>
+                    <textarea id="sv-file-editor" class="fx-editor" spellcheck="false" rows="12"
+                        aria-label="Contenido del archivo"></textarea>
+                    <div class="toolbar">
+                        <button id="btn-sv-save-file" type="button" class="primary-btn"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-save"></use></svg>Guardar cambios</button>
+                        <button id="btn-sv-delete-file" type="button" class="btn-danger btn-sm spacer"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-trash"></use></svg>Mover a la papelera</button>
+                    </div>
+                </div>
+
+                <div class="fx-detail-foot">
+                    <button id="btn-sv-open-os" type="button" class="secondary-btn btn-block"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-external-link"></use></svg>Abrir en el explorador del SO</button>
+                </div>
+            </section>
+        </div>
+    </div>
+</div>
                 </div>
             </div>
         </main>
@@ -659,55 +793,99 @@
 
     <!-- MODAL DE CREACIÓN -->
     <div id="creator-modal" class="modal hidden">
-        <div class="modal-content" role="dialog" aria-modal="true" aria-labelledby="creator-title">
-            <h2 id="creator-title">Crear Nuevo Servidor</h2>
-
-            <label for="new-name">Nombre del Servidor</label>
-            <input type="text" id="new-name" placeholder="smp-mods" />
-
-            <label for="new-type">Motor</label>
-            <select id="new-type">
-                <option value="paper">PaperMC (Spigot/Paper)</option>
-                <option value="folia">Folia (multihilo)</option>
-                <option value="velocity">Velocity Proxy</option>
-                <option value="fabric">Fabric</option>
-                <option value="neoforge">NeoForge</option>
-                <option value="forge">Forge</option>
-            </select>
-
-            <label id="version-lbl" for="new-version">Versión de Minecraft</label>
-            <select id="new-version">
-                <option value="1.21.1">1.21.1</option>
-            </select>
-
-            <label id="loader-lbl" for="new-loader" style="display:none;">Versión del Cargador (Loader)</label>
-            <select id="new-loader" style="display:none;"></select>
-
-            <h3 style="margin-top: 15px;">Parámetros Extras</h3>
-            <label for="new-runtime">Cómo se ejecuta</label>
-            <select id="new-runtime">
-                <option value="container">Contenedor (podman/docker)</option>
-                <option value="process">Java directo (sin contenedores)</option>
-                <option value="pack_only">Solo pack (el servidor está en otro sitio)</option>
-            </select>
-
-            <label for="new-port">Puerto del Servidor</label>
-            <input type="number" id="new-port" value="25565" />
-
-            <label for="new-min-ram">RAM Mínima / Máxima</label>
-            <div style="display: flex; gap: 10px;">
-                <input type="text" id="new-min-ram" value="1G" />
-                <input type="text" id="new-max-ram" value="4G" />
+        <div class="modal-content creator-dialog" role="dialog" aria-modal="true" aria-labelledby="creator-title">
+            <div class="creator-header">
+                <h2 id="creator-title" style="margin:0;">Crear servidor</h2>
+                <p class="creator-sub" style="margin:4px 0 0;">Elige el motor, la versión y cómo se ejecuta. Podrás cambiarlo después.</p>
             </div>
 
-            <label style="display: block; margin-top: 10px;">
-                <input type="checkbox" id="new-online-mode" /> Online Mode (Cuentas Premium)
-            </label>
+            <div class="creator-body">
+                <section class="creator-section">
+                    <div class="creator-section-title">1 · General</div>
+                    <div class="field">
+                        <label for="new-name">Nombre del servidor</label>
+                        <input type="text" id="new-name" placeholder="smp-mods" autocomplete="off" />
+                        <div class="id-preview">ID: <code id="new-id-preview">—</code></div>
+                    </div>
+                </section>
 
-            <div style="margin-top: 20px; display: flex; gap: 10px;">
-                <button id="btn-submit-create" class="primary-btn" style="flex: 1;">Crear e Instalar</button>
-                <button id="btn-cancel-create" class="secondary-btn"
-                    style="background-color: #f38ba8;">Cancelar</button>
+                <section class="creator-section">
+                    <div class="creator-section-title">2 · Motor</div>
+                    <div class="tile-grid" id="type-tiles">
+                        <button type="button" class="tile" data-value="paper"><div class="tile-title"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-file"></use></svg>Paper</div><div class="tile-desc">Plugins Bukkit/Spigot</div></button>
+                        <button type="button" class="tile" data-value="folia"><div class="tile-title"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-server"></use></svg>Folia</div><div class="tile-desc">Paper multihilo</div></button>
+                        <button type="button" class="tile" data-value="velocity"><div class="tile-title"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-link"></use></svg>Velocity</div><div class="tile-desc">Proxy entre servidores</div></button>
+                        <button type="button" class="tile" data-value="fabric"><div class="tile-title"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-puzzle"></use></svg>Fabric</div><div class="tile-desc">Mods ligeros</div></button>
+                        <button type="button" class="tile" data-value="neoforge"><div class="tile-title"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-package"></use></svg>NeoForge</div><div class="tile-desc">Mods modernos</div></button>
+                        <button type="button" class="tile" data-value="forge"><div class="tile-title"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-hard-drive"></use></svg>Forge</div><div class="tile-desc">Mods clásicos</div></button>
+                    </div>
+                    <select id="new-type" class="hidden-select" aria-hidden="true" tabindex="-1">
+                        <option value="paper">PaperMC</option>
+                        <option value="folia">Folia</option>
+                        <option value="velocity">Velocity</option>
+                        <option value="fabric">Fabric</option>
+                        <option value="neoforge">NeoForge</option>
+                        <option value="forge">Forge</option>
+                    </select>
+                </section>
+
+                <section class="creator-section">
+                    <div class="creator-section-title">3 · Versión</div>
+                    <div class="grid-2">
+                        <div class="field">
+                            <label id="version-lbl" for="new-version">Versión de Minecraft</label>
+                            <select id="new-version"><option value="1.21.1">1.21.1</option></select>
+                        </div>
+                        <div class="field" id="loader-field" style="display:none;">
+                            <label id="loader-lbl" for="new-loader">Versión del cargador</label>
+                            <select id="new-loader"></select>
+                        </div>
+                    </div>
+                </section>
+
+                <section class="creator-section">
+                    <div class="creator-section-title">4 · Ejecución</div>
+                    <div class="tile-grid" id="runtime-tiles">
+                        <button type="button" class="tile" data-value="container"><div class="tile-title"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-package"></use></svg>Contenedor</div><div class="tile-desc">podman / docker, aislado</div></button>
+                        <button type="button" class="tile" data-value="process"><div class="tile-title"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-terminal"></use></svg>Java directo</div><div class="tile-desc">Sin contenedores</div></button>
+                        <button type="button" class="tile" data-value="pack_only"><div class="tile-title"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-archive"></use></svg>Solo pack</div><div class="tile-desc">El servidor está en otro sitio</div></button>
+                    </div>
+                    <select id="new-runtime" class="hidden-select" aria-hidden="true" tabindex="-1">
+                        <option value="container">Contenedor</option>
+                        <option value="process">Java directo</option>
+                        <option value="pack_only">Solo pack</option>
+                    </select>
+                </section>
+
+                <section class="creator-section" id="resources-section">
+                    <div class="creator-section-title">5 · Recursos y red</div>
+                    <div class="grid-3">
+                        <div class="field">
+                            <label for="new-port">Puerto</label>
+                            <input type="number" id="new-port" value="25565" min="1" max="65535" />
+                        </div>
+                        <div class="field">
+                            <label for="new-min-ram">RAM mínima</label>
+                            <input type="text" id="new-min-ram" value="1G" />
+                        </div>
+                        <div class="field">
+                            <label for="new-max-ram">RAM máxima</label>
+                            <input type="text" id="new-max-ram" value="4G" />
+                        </div>
+                    </div>
+                    <div class="switch-row" style="margin-top:12px;">
+                        <div class="switch-text"><strong>Online mode</strong><br><small>Solo cuentas premium (verifica con Mojang)</small></div>
+                        <label class="switch"><input type="checkbox" id="new-online-mode" /><span class="slider"></span></label>
+                    </div>
+                </section>
+            </div>
+
+            <div class="creator-footer">
+                <div class="creator-summary" id="creator-summary"></div>
+                <div class="creator-actions">
+                    <button id="btn-cancel-create" class="btn-ghost">Cancelar</button>
+                    <button id="btn-submit-create" class="primary-btn"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-plus"></use></svg>Crear e instalar</button>
+                </div>
             </div>
         </div>
     </div>
@@ -737,33 +915,6 @@
 
     <div id="toast-container" aria-live="polite" aria-atomic="false"></div>
 
-    <div id="publish-settings-modal" class="modal hidden">
-        <div class="modal-content" role="dialog" aria-modal="true" aria-labelledby="ps-title">
-            <h2 id="ps-title">Configuración de Publicación (VPS)</h2>
-            <label for="ps-ssh-host">Host SSH (vacío = Local, este equipo publica en su propia carpeta web)</label>
-            <input type="text" id="ps-ssh-host" placeholder="usuario@ip-del-vps" />
-            <label for="ps-remote-base">Ruta base remota</label>
-            <input type="text" id="ps-remote-base" placeholder="~/lumineria" />
-
-            <label for="ps-domain">URL pública base (incluí http:// o https://; ej: https://miservidor.duckdns.org)</label>
-            <input type="text" id="ps-domain" placeholder="https://miservidor.duckdns.org" />
-
-            <div id="ps-local-web">
-                <label for="ps-public-bind">Local: servir la web desde este equipo en (vacío = no servir; ej: 0.0.0.0:8443)</label>
-                <input type="text" id="ps-public-bind" placeholder="0.0.0.0:8443" />
-                <label for="ps-acme-domain">Local: dominio para HTTPS automático (vacío = HTTP plano)</label>
-                <input type="text" id="ps-acme-domain" placeholder="lumineria.duckdns.org" />
-                <label for="ps-acme-email">Local: email para Let's Encrypt (opcional)</label>
-                <input type="text" id="ps-acme-email" placeholder="tu@correo.com" />
-                <small>Se aplica al reiniciar el agente local.</small>
-            </div>
-
-            <div style="margin-top: 20px; display:flex; gap:10px;">
-                <button id="btn-ps-save" class="primary-btn" style="flex:1;">Guardar</button>
-                <button id="btn-ps-cancel" class="secondary-btn" style="flex:1;">Cerrar</button>
-            </div>
-        </div>
-    </div>
 </body>
 
 </html>

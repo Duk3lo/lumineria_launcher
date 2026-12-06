@@ -66,7 +66,10 @@ mod tests {
 
     #[test]
     fn substitute_reemplaza_variables() {
-        assert_eq!(substitute("--user ${name} ${x}", &vars()), "--user Steve ${x}");
+        assert_eq!(
+            substitute("--user ${name} ${x}", &vars()),
+            "--user Steve ${x}"
+        );
     }
 
     #[test]

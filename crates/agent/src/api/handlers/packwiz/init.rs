@@ -12,6 +12,8 @@ pub(crate) async fn ensure_packwiz_initialized(
     tx: &mpsc::UnboundedSender<ServerEvent>,
 ) -> anyhow::Result<()> {
     if pack_dir.join("pack.toml").exists() {
+        create_default_dirs(dest_dir, pack_dir).await;
+        apply_defaults(dest_dir, pack_dir, packwiz_bin, id, tx).await;
         return Ok(());
     }
     tokio::fs::create_dir_all(pack_dir).await?;
@@ -71,7 +73,52 @@ pub(crate) async fn ensure_packwiz_initialized(
         };
         anyhow::bail!("No pude inicializar packwiz para '{}': {}", id, detail);
     }
+    create_default_dirs(dest_dir, pack_dir).await;
+    apply_defaults(dest_dir, pack_dir, packwiz_bin, id, tx).await;
     Ok(())
+}
+
+/// Instala una sola vez lo que cada tipo de servidor necesita siempre (p. ej. Fabric API).
+/// Queda anotado en `.defaults_aplicados` para respetar que luego se quite a propósito.
+async fn apply_defaults(
+    dest_dir: &std::path::Path,
+    pack_dir: &std::path::Path,
+    packwiz_bin: &std::path::Path,
+    id: &str,
+    tx: &mpsc::UnboundedSender<ServerEvent>,
+) {
+    let marker = dest_dir.join(".defaults_aplicados");
+    if marker.exists() {
+        return;
+    }
+    let env_data = fs::read_to_string(dest_dir.join("server.env"))
+        .await
+        .unwrap_or_default();
+    let env = EnvFile::parse(&env_data);
+    let defaults = super::dependencies::defaults_for(env.get("SERVER_TYPE").unwrap_or("fabric"));
+    super::dependencies::install_missing(packwiz_bin, pack_dir, id, &defaults, tx).await;
+    let _ = fs::write(marker, "").await;
+}
+
+/// Carpetas base del pack según el tipo de servidor, para que solo haya que soltar
+/// lo que haga falta. Si ya existen no se toca nada.
+pub(crate) fn default_pack_dirs(server_type: &str) -> &'static [&'static str] {
+    match server_type {
+        "paper" | "folia" | "velocity" => &["plugins"],
+        _ => &["mods", "config", "resourcepacks", "shaderpacks"],
+    }
+}
+
+async fn create_default_dirs(dest_dir: &std::path::Path, pack_dir: &std::path::Path) {
+    let env_data = fs::read_to_string(dest_dir.join("server.env"))
+        .await
+        .unwrap_or_default();
+    let env = EnvFile::parse(&env_data);
+    let server_type = env.get("SERVER_TYPE").unwrap_or("fabric");
+    for name in default_pack_dirs(server_type) {
+        // Es una mejora de comodidad: si falla, el pack sigue funcionando.
+        let _ = fs::create_dir_all(pack_dir.join(name)).await;
+    }
 }
 
 /// Localiza el binario de packwiz y deja el pack inicializado. Si algo falla lo
@@ -117,5 +164,18 @@ pub(crate) async fn refresh_or_warn(
             id: id.to_string(),
             line,
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::default_pack_dirs;
+
+    #[test]
+    fn carpetas_base_segun_tipo() {
+        assert_eq!(default_pack_dirs("paper"), &["plugins"]);
+        assert_eq!(default_pack_dirs("velocity"), &["plugins"]);
+        assert!(default_pack_dirs("neoforge").contains(&"mods"));
+        assert!(default_pack_dirs("fabric").contains(&"shaderpacks"));
     }
 }

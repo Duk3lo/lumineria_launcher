@@ -8,8 +8,54 @@ use std::path::{Path, PathBuf};
 
 /// Evento que el manager emite al frontend con las rutas soltadas.
 pub const DROP_EVENT: &str = "jars-dropped";
+/// `[activo, x, y]` (píxeles físicos) mientras se arrastra algo encima de la ventana.
+pub const HOVER_EVENT: &str = "drop-hover";
+/// `[x, y]` del cursor en el momento de soltar.
+pub const DROP_AT_EVENT: &str = "drop-at";
 /// Tope por archivo: sobra para cualquier mod y viaja en base64 por el WebSocket.
 pub const MAX_JAR_BYTES: u64 = 256 * 1024 * 1024;
+/// Tope de un archivo de configuración (json, txt, toml…).
+pub const MAX_CONFIG_BYTES: u64 = 1024 * 1024;
+/// Extensiones de configuración que se pueden arrastrar al pack además de los `.jar`.
+const CONFIG_EXTENSIONS: [&str; 11] = [
+    "json",
+    "json5",
+    "txt",
+    "toml",
+    "properties",
+    "yml",
+    "yaml",
+    "cfg",
+    "conf",
+    "ini",
+    "snbt",
+];
+
+/// Tope de tamaño según el tipo de archivo; `None` si no se admite arrastrarlo.
+pub fn limit_for(name: &str) -> Option<u64> {
+    let ext = name.rsplit_once('.')?.1.to_ascii_lowercase();
+    if ext == "jar" || ext == "zip" {
+        Some(MAX_JAR_BYTES)
+    } else if CONFIG_EXTENSIONS.contains(&ext.as_str()) {
+        Some(MAX_CONFIG_BYTES)
+    } else {
+        None
+    }
+}
+
+/// Lee un archivo arrastrado (`.jar` o configuración) respetando el tope de su tipo.
+pub async fn read_dropped(path: &Path) -> Result<(String, Vec<u8>), ManagerError> {
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| ManagerError::InvalidInput("nombre de archivo no válido".into()))?;
+    let limit = limit_for(name).ok_or_else(|| {
+        ManagerError::InvalidInput(format!(
+            "'{name}' no se puede subir arrastrando (solo .jar, .zip y archivos de configuración)"
+        ))
+    })?;
+    read_regular(path, limit).await
+}
 
 fn lock(state: &AppState) -> std::sync::MutexGuard<'_, Vec<PathBuf>> {
     state.dropped_jars.lock().unwrap_or_else(|e| e.into_inner())
@@ -35,19 +81,14 @@ pub fn take_dropped(state: &AppState, requested: &[String]) -> Result<Vec<PathBu
     Ok(wanted)
 }
 
-/// Lee un `.jar` normal (ni carpeta ni enlace simbólico) por debajo de `max_bytes`.
+/// Lee un archivo normal (ni carpeta ni enlace simbólico) por debajo de `max_bytes`.
 /// Devuelve el nombre del archivo y su contenido.
-pub async fn read_jar(path: &Path, max_bytes: u64) -> Result<(String, Vec<u8>), ManagerError> {
+async fn read_regular(path: &Path, max_bytes: u64) -> Result<(String, Vec<u8>), ManagerError> {
     let name = path
         .file_name()
         .and_then(|name| name.to_str())
         .ok_or_else(|| ManagerError::InvalidInput("nombre de archivo no válido".into()))?
         .to_string();
-    if !name.to_ascii_lowercase().ends_with(".jar") {
-        return Err(ManagerError::InvalidInput(format!(
-            "'{name}' no es un .jar"
-        )));
-    }
     let meta = tokio::fs::symlink_metadata(path).await?;
     if !meta.is_file() {
         return Err(ManagerError::InvalidInput(format!(
@@ -102,22 +143,38 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let jar = tmp.path().join("Mod-1.0.JAR");
         std::fs::write(&jar, b"contenido").unwrap();
-        let (name, bytes) = read_jar(&jar, 1024).await.unwrap();
+        let (name, bytes) = read_regular(&jar, 1024).await.unwrap();
         assert_eq!(name, "Mod-1.0.JAR");
         assert_eq!(bytes, b"contenido");
 
-        let text = tmp.path().join("notas.txt");
-        std::fs::write(&text, b"x").unwrap();
-        assert!(read_jar(&text, 1024).await.is_err());
-
         let folder = tmp.path().join("carpeta.jar");
         std::fs::create_dir(&folder).unwrap();
-        assert!(read_jar(&folder, 1024).await.is_err());
+        assert!(read_regular(&folder, 1024).await.is_err());
 
-        assert!(read_jar(&jar, 3).await.is_err(), "tope por tamaño");
-        assert!(read_jar(&tmp.path().join("no-existe.jar"), 1024)
+        assert!(read_regular(&jar, 3).await.is_err(), "tope por tamaño");
+        assert!(read_regular(&tmp.path().join("no-existe.jar"), 1024)
             .await
             .is_err());
+    }
+
+    #[test]
+    fn dropped_types_and_limits() {
+        assert_eq!(limit_for("mod.JAR"), Some(MAX_JAR_BYTES));
+        assert_eq!(limit_for("options.txt"), Some(MAX_CONFIG_BYTES));
+        assert_eq!(limit_for("config.json"), Some(MAX_CONFIG_BYTES));
+        assert_eq!(limit_for("virus.exe"), None);
+        assert_eq!(limit_for("sin-extension"), None);
+    }
+
+    #[tokio::test]
+    async fn reads_config_but_refuses_other_types() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cfg = tmp.path().join("options.txt");
+        std::fs::write(&cfg, b"lang:es_es").unwrap();
+        assert_eq!(read_dropped(&cfg).await.unwrap().1, b"lang:es_es");
+        let exe = tmp.path().join("x.exe");
+        std::fs::write(&exe, b"x").unwrap();
+        assert!(read_dropped(&exe).await.is_err());
     }
 
     #[cfg(unix)]
@@ -128,6 +185,6 @@ mod tests {
         std::fs::write(&target, b"secreto").unwrap();
         let link = tmp.path().join("enlace.jar");
         std::os::unix::fs::symlink(&target, &link).unwrap();
-        assert!(read_jar(&link, 1024).await.is_err());
+        assert!(read_regular(&link, 1024).await.is_err());
     }
 }

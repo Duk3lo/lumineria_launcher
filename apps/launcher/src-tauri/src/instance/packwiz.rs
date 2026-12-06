@@ -271,7 +271,10 @@ mod tests {
     fn base_url_y_resolve_url() {
         assert_eq!(base_url("https://h/p/pack.toml"), "https://h/p/");
         assert_eq!(base_url("sin-barra"), "sin-barra");
-        assert_eq!(resolve_url("https://h/p/", "mods/a.pw.toml"), "https://h/p/mods/a.pw.toml");
+        assert_eq!(
+            resolve_url("https://h/p/", "mods/a.pw.toml"),
+            "https://h/p/mods/a.pw.toml"
+        );
     }
 
     #[tokio::test]
@@ -286,10 +289,24 @@ mod tests {
 
         std::fs::write(&f, b"hola").unwrap();
         let bueno = hash_bytes(b"hola", "sha256").unwrap();
-        let r = check_update_needed(&f, Some(&bueno.to_uppercase()), Some("sha256"), "http://127.0.0.1:1/x", &client).await;
+        let r = check_update_needed(
+            &f,
+            Some(&bueno.to_uppercase()),
+            Some("sha256"),
+            "http://127.0.0.1:1/x",
+            &client,
+        )
+        .await;
         assert!(matches!(r, UpdateReason::UpToDate));
 
-        let r = check_update_needed(&f, Some("00"), Some("sha256"), "http://127.0.0.1:1/x", &client).await;
+        let r = check_update_needed(
+            &f,
+            Some("00"),
+            Some("sha256"),
+            "http://127.0.0.1:1/x",
+            &client,
+        )
+        .await;
         assert!(matches!(r, UpdateReason::HashMismatch));
 
         let r = check_update_needed(&f, None, None, "http://127.0.0.1:1/x", &client).await;

@@ -8,6 +8,7 @@ import { toast, toastError, toastWarning, friendlyError } from '../ui/toast.js';
 import { withGuard } from '../ui/guard.js';
 import { CONN, setConnection, currentConnection } from '../ui/connectionState.js';
 import { h } from '../utils/dom.js';
+import { iconText } from '../core/icons.js';
 
 const RECENTS_KEY = 'lumineria.recentConnections';
 const MAX_RECENTS = 5;
@@ -103,7 +104,7 @@ function renderRecents() {
     }
     list.replaceChildren(...items.map(r => {
         const isLocal = r.mode === 'local';
-        const text = isLocal ? `📂 ${lastSegment(r.folder)}` : `🌐 ${r.address}`;
+        const text = isLocal ? iconText('folder', lastSegment(r.folder)) : iconText('globe', r.address);
         const btn = h('button', {
             type: 'button', className: 'recent-btn',
             title: isLocal ? r.folder : r.address,
@@ -262,7 +263,7 @@ export function initConnection() {
                 "El token y todo el tráfico (archivos, consola, credenciales RCON) viajarían " +
                 "sin cifrar por la red.\n\nSolo continúa si estás conectando a través de un túnel SSH.\n\n" +
                 "¿Conectar de todas formas?",
-                "⚠️ Conexión sin cifrar"
+                "Conexión sin cifrar"
             );
             if (!proceed) return;
         }

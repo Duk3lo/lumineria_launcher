@@ -9,6 +9,7 @@ import { initCreator } from '../features/instances/creator.js';
 import { closeLoginModal, handleOfflineLogin, handleMicrosoftLogin, handleMicrosoftLoginCancel, initAuth, handleAccountButton, closeAccountsModal, handleAddAccount } from '../features/auth/auth.js';
 import { loadExploreModpacks, initExplore } from '../features/explore/explore.js';
 import { initPlayNow, showPlayNow } from '../features/play/playNow.js';
+import { initCloseGuard } from '../ui/closeGuard.js';
 
 async function checkForUpdates() {
     try {
@@ -51,6 +52,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         initExplore();
         initPlayNow();
         initInstanceEventListeners();
+        initCloseGuard();
         await initSettingsPanel();
         await fetchProfiles();
         drawProfiles('custom');

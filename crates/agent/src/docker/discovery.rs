@@ -61,9 +61,22 @@ fn scan(root: &Path) -> Result<Vec<ServerInfo>> {
             mod_source: env.get("MOD_SOURCE").unwrap_or("requirements").to_string(),
             status: ServerStatus::Unknown,
             pack_only: env.get("RUNTIME") == Some("pack_only"),
+            icon: read_icon(&path),
         });
     }
     Ok(out)
+}
+
+/// Máximo que se envía por tarjeta; un icono de 64x64 pesa unos pocos KB.
+const MAX_ICON_BYTES: u64 = 64 * 1024;
+
+fn read_icon(server_dir: &Path) -> Option<String> {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    let path = server_dir.join("server-icon.png");
+    if std::fs::metadata(&path).ok()?.len() > MAX_ICON_BYTES {
+        return None;
+    }
+    std::fs::read(&path).ok().map(|b| STANDARD.encode(b))
 }
 
 fn parse_env_file(path: &Path) -> Result<EnvFile> {

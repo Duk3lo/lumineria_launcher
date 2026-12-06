@@ -1,37 +1,33 @@
 import { getProfiles, getBaseDirectory, getInstanceDir, getAuthSession, getSettings, resetInstanceLibraries, saveProfileToDisk, sessionNeedsRefresh, ensureFreshSession, loginOffline, addAccount } from '../../core/state.js';
 import { invoke, listen } from '../../core/tauri.js';
-import { updateStatus, updateCardProgress, setCardPlayState, refreshCardStatus, setCardPreparing } from '../../ui/ui.js';
+import { updateStatus, updateCardProgress, refreshCardStatus } from '../../ui/ui.js';
+import { getInstanceState, isRunning, isPreparing, setPhase } from '../../core/instanceState.js';
 import { showConfirm } from '../../ui/dialogs.js';
-import { setInstanceRunning, setInstancePreparing } from './instanceDetail.js';
+import { setInstancePreparing } from './instanceDetail.js';
 
 const syncingInstances = new Set();
 
 // Para cambiar de nombre hay que volver a lanzar la misma instancia con las mismas opciones.
 const launchArgs = new Map();
-const runningGames = new Set();
 const stopWaiters = new Map();
 const STOP_TIMEOUT_MS = 15000;
 let renameDialogOpen = false;
 
 export function initRenameRequests() {
-    listen('game-started', (e) => runningGames.add(e.payload.id));
-    listen('game-stopped', (e) => {
-        runningGames.delete(e.payload.id);
-        stopWaiters.get(e.payload.id)?.();
-    });
+    listen('game-stopped', (e) => stopWaiters.get(e.payload.id)?.());
     listen('rename-request', (e) => handleRenameRequest(e.payload));
 }
 
 // El servidor pidió otro nombre. El launcher ya validó la petición; aquí solo se pregunta al jugador.
 async function handleRenameRequest({ id, name }) {
-    if (renameDialogOpen || !runningGames.has(id) || !launchArgs.has(id)) return;
+    if (renameDialogOpen || !isRunning(id) || !launchArgs.has(id)) return;
     renameDialogOpen = true;
     try {
         const aceptar = await showConfirm(
             `El servidor te pide entrar como ${name}. ¿Cambiar y volver a jugar?`,
             'Cambiar nombre'
         );
-        if (aceptar && runningGames.has(id)) await cambiarNombreYRelanzar(id, name);
+        if (aceptar && isRunning(id)) await cambiarNombreYRelanzar(id, name);
     } catch (e) {
         updateStatus(`No se pudo cambiar el nombre: ${e}`);
     } finally {
@@ -85,9 +81,7 @@ function checkCancelled(profileId) {
     }
 }
 
-export function isSyncing(profileId) {
-    return syncingInstances.has(profileId);
-}
+export { isSyncing } from '../../core/instanceState.js';
 
 export async function sincronizarModpack(profileId, { silent = false } = {}) {
     const profile = getProfiles()[profileId];
@@ -95,10 +89,11 @@ export async function sincronizarModpack(profileId, { silent = false } = {}) {
     if (syncingInstances.has(profileId)) return;
 
     syncingInstances.add(profileId);
-    document.dispatchEvent(new CustomEvent('lumineria:sync-state-changed', { detail: { id: profileId, syncing: true } }));
+    if (getInstanceState(profileId).phase === 'idle') setPhase(profileId, 'syncing');
     try {
-        const reachable = await invoke('check_url_reachable', { url: profile.packwiz_url });
-        if (!reachable) {
+        // Prueba la URL guardada y, si falla, la misma ruta en los demás espejos.
+        const packUrl = await invoke('resolve_pack_url', { url: profile.packwiz_url });
+        if (!packUrl) {
             const err = new Error('Sin conexión al servidor de mods.');
             err.isConnectionError = true;
             throw err;
@@ -129,7 +124,7 @@ export async function sincronizarModpack(profileId, { silent = false } = {}) {
         await invoke('execute_jar', {
             javaPath,
             jarPath: packwizPath,
-            args: ['-g', profile.packwiz_url],
+            args: ['-g', packUrl],
             workDir: instanceDir
         });
 
@@ -137,6 +132,13 @@ export async function sincronizarModpack(profileId, { silent = false } = {}) {
             instanceDir,
             forceEnabled: !!getSettings().forceShaders
         });
+
+        // Idioma, FOV…: valores iniciales del pack, solo la primera vez (si el pack los trae).
+        try {
+            await invoke('apply_pack_defaults', { instanceDir });
+        } catch (e) {
+            console.warn('No se pudieron aplicar los valores iniciales del pack:', e);
+        }
 
         document.dispatchEvent(new CustomEvent('lumineria:mods-updated', { detail: { id: profileId } }));
 
@@ -146,7 +148,7 @@ export async function sincronizarModpack(profileId, { silent = false } = {}) {
         throw e;
     } finally {
         syncingInstances.delete(profileId);
-        document.dispatchEvent(new CustomEvent('lumineria:sync-state-changed', { detail: { id: profileId, syncing: false } }));
+        if (getInstanceState(profileId).phase === 'syncing') setPhase(profileId, 'idle');
     }
 }
 
@@ -275,7 +277,7 @@ export async function iniciarJuego(profileId, force = false, isLocal = false, lo
     }
 
     cancelRequested.delete(profileId);
-    setCardPreparing(profileId, true);
+    setPhase(profileId, 'preparing');
     setInstancePreparing(profileId, true);
     updateCardProgress(profileId, 5, 'Preparando...');
 
@@ -305,7 +307,7 @@ export async function iniciarJuego(profileId, force = false, isLocal = false, lo
         });
 
         try {
-            setInstanceRunning(profileId, true);
+            setPhase(profileId, 'running');
             await invoke('launch_minecraft', {
                 options: {
                     profileId, title: profile.title, loaderName: profile.loader_name,
@@ -329,19 +331,18 @@ export async function iniciarJuego(profileId, force = false, isLocal = false, lo
         if (e?.isCancelled || e?.kind === 'cancelled') {
             updateStatus("Descarga cancelada.");
             updateCardProgress(profileId, 0, '');
-            setInstanceRunning(profileId, false);
+            setPhase(profileId, 'idle');
             refreshCardStatus(profileId);
         } else {
             updateStatus(`Error: ${e}`);
             updateCardProgress(profileId, 0, '');
             console.error(e);
-            setInstanceRunning(profileId, false);
+            setPhase(profileId, 'idle');
             refreshCardStatus(profileId);
         }
     } finally {
-        setCardPreparing(profileId, false);
+        if (isPreparing(profileId)) setPhase(profileId, 'idle');
         setInstancePreparing(profileId, false);
-        setCardPlayState(profileId, false);
     }
 }
 

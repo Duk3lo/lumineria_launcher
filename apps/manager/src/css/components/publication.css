@@ -1,0 +1,144 @@
+/* Vista "Publicación" (configuración global de publicación; antes era un modal).
+   Usa los tokens de theme.css. Los estados los controla el JS con .hidden y aria-checked. */
+
+#view-publish-settings .publish-page {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    width: 100%;
+    max-width: 760px;
+}
+
+#view-publish-settings .publish-page .card { margin: 0; }
+
+#view-publish-settings .field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+}
+
+#view-publish-settings .field > label {
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--muted);
+    line-height: 1.35;
+}
+
+#view-publish-settings .field > input,
+#view-publish-settings .field > .row > input {
+    width: 100%;
+    box-sizing: border-box;
+}
+
+#view-publish-settings .field.invalid input { border-color: var(--danger); }
+
+#view-publish-settings .row { margin-top: 2px; font-size: 0.82rem; }
+
+/* Selector de destino: control segmentado de tres opciones. */
+#view-publish-settings .segmented {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+    padding: 4px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+}
+
+#view-publish-settings .segmented-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-width: 0;
+    padding: 9px 12px;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    color: var(--muted);
+    font-weight: 500;
+}
+
+#view-publish-settings .segmented-btn:hover:not(:disabled) {
+    background: var(--surface-2);
+    border-color: transparent;
+    color: var(--text);
+}
+
+#view-publish-settings .segmented-btn[aria-checked="true"] {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+    color: var(--accent);
+    font-weight: 600;
+}
+
+#view-publish-settings .segmented-btn:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+#view-publish-settings .segmented-tag {
+    padding: 1px 7px;
+    border-radius: 99px;
+    background: var(--ok-soft);
+    color: var(--ok);
+    font-size: 0.7rem;
+    font-weight: 600;
+}
+
+#view-publish-settings #ps-destination-hint { margin: 0; }
+
+/* Web pública local: tarjeta plegable, cerrada por defecto. */
+#view-publish-settings #ps-local-web-card { display: block; padding: 16px 20px; }
+
+#view-publish-settings #ps-local-web-card > summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin: 0;
+    padding-bottom: 0;
+    border-bottom: 0;
+    cursor: pointer;
+    list-style: none;
+    color: var(--text);
+}
+
+#view-publish-settings #ps-local-web-card > summary::-webkit-details-marker { display: none; }
+
+#view-publish-settings #ps-local-web-card > summary::after {
+    content: "";
+    width: 7px;
+    height: 7px;
+    border-right: 2px solid var(--muted);
+    border-bottom: 2px solid var(--muted);
+    transform: rotate(45deg);
+    transition: transform 0.15s ease;
+    flex-shrink: 0;
+    margin-right: 4px;
+}
+
+#view-publish-settings #ps-local-web-card[open] > summary::after { transform: rotate(-135deg); }
+
+#view-publish-settings #ps-local-web {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+}
+
+/* Barra inferior: queda visible al desplazarse por la vista. */
+#view-publish-settings .publish-actions {
+    position: sticky;
+    bottom: 0;
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    padding: 14px 0;
+    background: var(--bg);
+    border-top: 1px solid var(--border);
+}

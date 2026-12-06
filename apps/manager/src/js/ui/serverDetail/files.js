@@ -1,8 +1,8 @@
 import { openServerFolder, listPackwizFiles } from '../../features/actions.js';
 import { createFileExplorer } from '../../features/fileExplorer.js';
-import { STATE } from '../../core/state.js';
+import { current } from '../../core/appState.js';
+import { consumePackToml } from './publish.js';
 
-const current = STATE.current;
 
 const packwizExplorer = createFileExplorer({
     scope: "packwiz",
@@ -13,6 +13,7 @@ const packwizExplorer = createFileExplorer({
         btnCreateDir: 'btn-pw-create-dir', btnDeleteDir: 'btn-pw-delete-dir',
         fileEditor: 'pw-file-editor', btnSaveFile: 'btn-pw-save-file',
         btnDeleteFile: 'btn-pw-delete-file', btnRefreshTree: 'btn-pw-refresh-tree',
+        dropZone: 'pw-drop-zone',
     },
 });
 
@@ -25,6 +26,7 @@ const serverExplorer = createFileExplorer({
         btnCreateDir: 'btn-sv-create-dir', btnDeleteDir: 'btn-sv-delete-dir',
         fileEditor: 'sv-file-editor', btnSaveFile: 'btn-sv-save-file',
         btnDeleteFile: 'btn-sv-delete-file', btnRefreshTree: 'btn-sv-refresh-tree',
+        dropZone: 'sv-drop-zone',
     },
 });
 
@@ -35,6 +37,7 @@ export function handleFilesListEvent(data) {
 }
 
 export function handleFileContentEvent(data) {
+    if (consumePackToml(data)) return;
     if (data.scope === "packwiz") packwizExplorer.renderFileContent(data);
     else if (data.scope === "server_root") serverExplorer.renderFileContent(data);
 }
@@ -45,28 +48,31 @@ export function refreshExplorers() {
     serverExplorer.listFiles();
 }
 
+// Muestra el ámbito elegido (modpack o servidor) y sincroniza el estado del control segmentado.
+function setScope(packwiz) {
+    const btnPackwiz = document.getElementById('btn-explorer-packwiz');
+    const btnServer = document.getElementById('btn-explorer-server');
+    const panelPackwiz = document.getElementById('explorer-panel-packwiz');
+    const panelServer = document.getElementById('explorer-panel-server');
+    for (const [btn, panel, on] of [[btnPackwiz, panelPackwiz, packwiz], [btnServer, panelServer, !packwiz]]) {
+        btn?.classList.toggle('active', on);
+        btn?.setAttribute('aria-pressed', String(on));
+        panel?.classList.toggle('hidden', !on);
+    }
+}
+
 export function initFilesTab() {
     packwizExplorer.init();
     serverExplorer.init();
 
     const btnExplorerPackwiz = document.getElementById('btn-explorer-packwiz');
     const btnExplorerServer = document.getElementById('btn-explorer-server');
-    const panelPackwiz = document.getElementById('explorer-panel-packwiz');
-    const panelServer = document.getElementById('explorer-panel-server');
 
     if (btnExplorerPackwiz && btnExplorerServer) {
-        btnExplorerPackwiz.addEventListener('click', () => {
-            btnExplorerPackwiz.classList.add('active');
-            btnExplorerServer.classList.remove('active');
-            panelPackwiz.classList.remove('hidden');
-            panelServer.classList.add('hidden');
-        });
+        btnExplorerPackwiz.addEventListener('click', () => setScope(true));
 
         btnExplorerServer.addEventListener('click', () => {
-            btnExplorerServer.classList.add('active');
-            btnExplorerPackwiz.classList.remove('active');
-            panelServer.classList.remove('hidden');
-            panelPackwiz.classList.add('hidden');
+            setScope(false);
             // Carga (o recarga) recién al entrar a esta sub-pestaña
             serverExplorer.setServerId(current.id);
             serverExplorer.listFiles();
@@ -86,23 +92,14 @@ export function showFilesFor(server, isVelocity) {
     serverExplorer.setServerId(server.id);
 
     const btnExplorerPackwiz = document.getElementById('btn-explorer-packwiz');
-    const btnExplorerServer = document.getElementById('btn-explorer-server');
-    const panelPackwiz = document.getElementById('explorer-panel-packwiz');
-    const panelServer = document.getElementById('explorer-panel-server');
 
     if (isVelocity) {
         btnExplorerPackwiz?.classList.add('hidden');
-        btnExplorerServer?.classList.add('active');
-        btnExplorerPackwiz?.classList.remove('active');
-        panelPackwiz?.classList.add('hidden');
-        panelServer?.classList.remove('hidden');
+        setScope(false);
         serverExplorer.listFiles();
     } else {
         btnExplorerPackwiz?.classList.remove('hidden');
-        btnExplorerPackwiz?.classList.add('active');
-        btnExplorerServer?.classList.remove('active');
-        panelPackwiz?.classList.remove('hidden');
-        panelServer?.classList.add('hidden');
+        setScope(true);
         packwizExplorer.listFiles();
     }
 }

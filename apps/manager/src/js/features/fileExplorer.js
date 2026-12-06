@@ -11,6 +11,7 @@ import {
     moveFile as apiMoveFile,
 } from './actions.js';
 import { h, setOptions } from '../utils/dom.js';
+import { icon, iconText } from '../core/icons.js';
 import {
     ROOT, joinPath, parentPath, baseName, isInside, remapPath, findNode, childrenOf,
     breadcrumbs, fileKind, sortNodes, searchNodes, validName, SORT_MODES, MAX_SEARCH_RESULTS,
@@ -19,10 +20,12 @@ import {
 const RELOAD_DELAY_MS = 500;
 
 // ids: { tree, selectedPath, folderPanel, filePanel, uploadInput, btnUpload,
-//        btnCreateDir, btnDeleteDir, fileEditor, btnSaveFile, btnDeleteFile, btnRefreshTree }
+//        btnCreateDir, btnDeleteDir, fileEditor, btnSaveFile, btnDeleteFile, btnRefreshTree,
+//        dropZone }
 // `tree` es el contenedor del explorador: se construye aquí (migas, subir nivel,
-// buscador, orden y lista). Se navega por carpetas; cada acción tiene teclado,
-// botón visible en la fila y entrada en el menú contextual.
+// buscador, orden, lista y estado vacío). Se navega por carpetas; cada acción tiene
+// teclado, botón visible en la fila y entrada en el menú contextual. `dropZone` recibe
+// archivos arrastrados desde el sistema y los sube a la carpeta actual.
 export function createFileExplorer({ scope, ids }) {
     const el = (id) => document.getElementById(id);
 
@@ -45,7 +48,7 @@ export function createFileExplorer({ scope, ids }) {
         container.classList.add('fx-tree');
 
         const crumbs = h('nav', { className: 'fx-crumbs', 'aria-label': 'Ruta actual' });
-        const up = h('button', { type: 'button', className: 'secondary-btn fx-up', title: 'Subir a la carpeta padre (Retroceso)' }, '⬆ Subir nivel');
+        const up = h('button', { type: 'button', className: 'secondary-btn fx-up', title: 'Subir a la carpeta padre (Retroceso)' }, iconText('arrow-left', 'Subir nivel'));
         const search = h('input', {
             type: 'search', className: 'fx-search', placeholder: 'Buscar por nombre...',
             'aria-label': 'Buscar archivos por nombre', autocomplete: 'off',
@@ -55,11 +58,21 @@ export function createFileExplorer({ scope, ids }) {
         sort.value = sortMode;
         const toolbar = h('div', { className: 'fx-toolbar' }, up, search, sort);
         const status = h('p', { className: 'fx-status', role: 'status' });
+        const emptyText = h('p', { className: 'fx-empty-text' });
+        const emptyUpload = h('button', { type: 'button', className: 'primary-btn btn-sm' },
+            iconText('upload', 'Subir archivos'));
+        const empty = h('div', { className: 'fx-empty hidden' },
+            icon('folder-open', { size: 32 }), emptyText, emptyUpload);
         const list = h('ul', { className: 'fx-list', 'aria-label': scope === 'packwiz' ? 'Archivos del modpack' : 'Archivos del servidor' });
         const menu = h('div', { className: 'fx-menu hidden', role: 'menu', 'aria-label': 'Acciones del elemento' });
-        container.replaceChildren(crumbs, toolbar, status, list, menu);
+        container.replaceChildren(crumbs, toolbar, status, empty, list, menu);
 
-        return { container, crumbs, up, search, sort, status, list, menu };
+        return { container, crumbs, up, search, sort, status, empty, emptyText, emptyUpload, list, menu };
+    }
+
+    // Archivos arrastrados desde el sistema (no filas internas del explorador).
+    function isFileDrag(e) {
+        return Array.from(e.dataTransfer?.types ?? []).includes('Files');
     }
 
     function rowFor(node, showPath) {
@@ -72,7 +85,7 @@ export function createFileExplorer({ scope, ids }) {
                 ...(node.is_dir ? { dropFolder: node.path } : {}),
             },
         },
-            h('span', { className: 'fx-icon', 'aria-hidden': 'true' }, kind.icon),
+            h('span', { className: 'fx-icon', 'aria-hidden': 'true' }, icon(kind.icon)),
             h('span', { className: 'fx-name' }, node.name),
             showPath ? h('span', { className: 'fx-path' }, parentPath(node.path)) : null,
             h('span', { className: 'fx-kind' }, kind.label),
@@ -81,11 +94,11 @@ export function createFileExplorer({ scope, ids }) {
             h('button', {
                 type: 'button', className: 'fx-action', title: 'Renombrar (F2)',
                 'aria-label': `Renombrar ${node.name}`, dataset: { act: 'rename', path: node.path },
-            }, '✏️'),
+            }, 'Renombrar'),
             h('button', {
                 type: 'button', className: 'fx-action fx-danger', title: 'Mover a la papelera (Supr)',
                 'aria-label': `Mover ${node.name} a la papelera`, dataset: { act: 'delete', path: node.path },
-            }, '🗑'),
+            }, icon('trash')),
         );
         return h('li', { className: 'fx-row' }, main, actions);
     }
@@ -154,8 +167,16 @@ export function createFileExplorer({ scope, ids }) {
         markSelected();
         if (hadFocus && focusTarget) focusTarget.focus();
 
+        // Estado vacío con mensaje claro; con búsqueda no ofrece subir (no hay carpeta destino clara).
+        ui.empty.classList.toggle('hidden', rows.length > 0);
         if (rows.length === 0) {
-            ui.status.textContent = emptyMessage;
+            ui.status.textContent = '';
+            ui.emptyText.textContent = query
+                ? emptyMessage
+                : folder === ROOT
+                    ? 'Aquí todavía no hay nada. Sube archivos o crea una carpeta para empezar.'
+                    : 'Esta carpeta está vacía. Arrastra archivos aquí o usa el botón para subirlos.';
+            ui.emptyUpload.classList.toggle('hidden', Boolean(query));
         } else if (query && nodes.length >= MAX_SEARCH_RESULTS) {
             ui.status.textContent = `Mostrando los primeros ${MAX_SEARCH_RESULTS} resultados. Afina la búsqueda.`;
         } else {
@@ -339,13 +360,14 @@ export function createFileExplorer({ scope, ids }) {
         markSelected();
         const items = [
             node.is_dir
-                ? { label: '📂 Entrar en la carpeta', run: () => navigate(path) }
-                : { label: '📄 Abrir en el editor', run: () => openFileEditor(path) },
-            { label: '✏️ Renombrar (F2)', run: () => rename(path) },
-            { label: '🗑 Mover a la papelera (Supr)', run: () => trash(path) },
+                ? { icon: 'folder-open', label: 'Entrar en la carpeta', run: () => navigate(path) }
+                : { icon: 'file', label: 'Abrir en el editor', run: () => openFileEditor(path) },
+            { label: 'Renombrar (F2)', run: () => rename(path) },
+            { icon: 'trash', label: 'Mover a la papelera (Supr)', run: () => trash(path) },
         ];
         ui.menu.replaceChildren(...items.map(item => {
-            const btn = h('button', { type: 'button', role: 'menuitem' }, item.label);
+            const btn = h('button', { type: 'button', role: 'menuitem' },
+                item.icon ? iconText(item.icon, item.label) : item.label);
             btn.onclick = () => { closeMenu(); item.run(); };
             return btn;
         }));
@@ -368,9 +390,10 @@ export function createFileExplorer({ scope, ids }) {
     // ---------- Eventos ----------
 
     function wireBrowser() {
-        const { container, up, search, sort, list, menu } = ui;
+        const { container, up, search, sort, list, menu, emptyUpload } = ui;
 
         up.onclick = () => navigate(parentPath(folder));
+        emptyUpload.onclick = () => el(ids.uploadInput)?.click();
 
         search.addEventListener('input', () => {
             filter = search.value;
@@ -495,6 +518,7 @@ export function createFileExplorer({ scope, ids }) {
             e.dataTransfer.effectAllowed = 'move';
         });
         container.addEventListener('dragover', (e) => {
+            if (isFileDrag(e)) return; // archivos del sistema: los recoge la zona de subida
             const zone = e.target.closest('[data-drop-folder]');
             if (!zone) return;
             e.preventDefault();
@@ -548,17 +572,42 @@ export function createFileExplorer({ scope, ids }) {
         const saveBtn = el(ids.btnSaveFile);
         if (!editor || !saveBtn) return;
         if (data.content === null) {
-            editor.value = '⚠️ Este es un archivo binario (.jar, .zip) y no se puede editar.';
+            editor.value = 'Este es un archivo binario (.jar, .zip) y no se puede editar.';
             editor.disabled = true;
             saveBtn.disabled = true;
-            saveBtn.style.opacity = '0.5';
         } else {
             editor.value = data.content;
             editor.disabled = false;
             saveBtn.disabled = false;
-            saveBtn.style.opacity = '1';
             dirty = false;
         }
+    }
+
+    // Sube los archivos a la carpeta actual, uno a uno (codificados en base64).
+    async function uploadFiles(files) {
+        const targetFolder = folder;
+        const total = files.length;
+        for (const file of files) {
+            const base64 = await readAsBase64(file);
+            await apiUploadFile(currentServerId, file.name, base64, targetFolder, scope);
+        }
+        toastSuccess(`${total} archivo(s) subido(s) con éxito.`);
+        listFiles();
+    }
+
+    function readAsBase64(file) {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onerror = () => reject(reader.error);
+            reader.onload = () => resolve(reader.result.split(',')[1]);
+            reader.readAsDataURL(file);
+        });
+    }
+
+    function syncUploadButton() {
+        const btn = el(ids.btnUpload);
+        const input = el(ids.uploadInput);
+        if (btn && input) btn.disabled = input.files.length === 0;
     }
 
     function init() {
@@ -578,7 +627,7 @@ export function createFileExplorer({ scope, ids }) {
                 const content = el(ids.fileEditor).value;
                 await apiWriteFile(currentServerId, openFile, content, scope);
                 dirty = false;
-            }, '⏳ Guardando...');
+            }, 'Guardando...');
         }
 
         const btnDeleteFile = el(ids.btnDeleteFile);
@@ -586,35 +635,51 @@ export function createFileExplorer({ scope, ids }) {
             btnDeleteFile.onclick = () => { if (openFile !== null) trash(openFile); };
         }
 
+        const fileInput = el(ids.uploadInput);
+        if (fileInput) {
+            fileInput.addEventListener('change', syncUploadButton);
+        }
+
         const btnUpload = el(ids.btnUpload);
         if (btnUpload) {
             withGuard(btnUpload, async () => {
-                const fileInput = el(ids.uploadInput);
-                if (!fileInput || fileInput.files.length === 0) return void toastWarning('Selecciona al menos un archivo.');
-                const targetFolder = folder;
-                const totalFiles = fileInput.files.length;
+                const input = el(ids.uploadInput);
+                if (!input || input.files.length === 0) return void toastWarning('Selecciona al menos un archivo.');
+                await uploadFiles(Array.from(input.files));
+                input.value = '';
+                syncUploadButton();
+            }, 'Subiendo...');
+            syncUploadButton();
+        }
 
-                for (let i = 0; i < fileInput.files.length; i++) {
-                    const file = fileInput.files[i];
-                    const reader = new FileReader();
-                    await new Promise((resolve, reject) => {
-                        reader.onerror = () => reject(reader.error);
-                        reader.onload = async () => {
-                            try {
-                                const base64 = reader.result.split(',')[1];
-                                await apiUploadFile(currentServerId, file.name, base64, targetFolder, scope);
-                                resolve();
-                            } catch (err) {
-                                reject(err);
-                            }
-                        };
-                        reader.readAsDataURL(file);
-                    });
+        // Zona de arrastrar y soltar: sube directamente a la carpeta actual.
+        const dropZone = el(ids.dropZone);
+        if (dropZone) {
+            dropZone.addEventListener('dragenter', (e) => {
+                if (!isFileDrag(e)) return;
+                e.preventDefault();
+                dropZone.classList.add('is-drop');
+            });
+            dropZone.addEventListener('dragover', (e) => {
+                if (!isFileDrag(e)) return;
+                e.preventDefault();
+                e.dataTransfer.dropEffect = 'copy';
+            });
+            dropZone.addEventListener('dragleave', (e) => {
+                if (!dropZone.contains(e.relatedTarget)) dropZone.classList.remove('is-drop');
+            });
+            dropZone.addEventListener('drop', async (e) => {
+                if (!isFileDrag(e)) return;
+                e.preventDefault();
+                dropZone.classList.remove('is-drop');
+                const files = Array.from(e.dataTransfer.files);
+                if (files.length === 0) return;
+                try {
+                    await uploadFiles(files);
+                } catch (err) {
+                    toastError(err, 'No se pudo subir el archivo');
                 }
-                fileInput.value = '';
-                toastSuccess(`${totalFiles} archivo(s) subido(s) con éxito.`);
-                listFiles();
-            }, '⏳ Subiendo...');
+            });
         }
 
         const btnCreateDir = el(ids.btnCreateDir);

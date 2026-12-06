@@ -2,6 +2,22 @@ import { h } from '../utils/dom.js';
 import { STATE } from '../core/state.js';
 import { EVENTS, emit } from '../core/events.js';
 
+const PLACEHOLDER_COLORS = ['#6366f1', '#0ea5e9', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6', '#14b8a6'];
+
+// Icono real del servidor o, si no tiene, una inicial con un color estable por id.
+function avatar(server, name) {
+    if (server.icon) {
+        return h('div', { className: 'server-card-avatar' },
+            h('img', { src: `data:image/png;base64,${server.icon}`, alt: '' }));
+    }
+    let hash = 0;
+    for (const ch of String(server.id)) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
+    const tile = h('div', { className: 'server-card-avatar is-placeholder', 'aria-hidden': 'true' },
+        (name.trim()[0] || '?').toUpperCase());
+    tile.style.background = PLACEHOLDER_COLORS[hash % PLACEHOLDER_COLORS.length];
+    return tile;
+}
+
 function lastServerId() {
     try { return localStorage.getItem('lumineria.lastServerId'); } catch { return null; }
 }
@@ -34,26 +50,29 @@ export function renderServers(servers) {
         card.className = 'profile-card';
 
         const isRunning = server.status === 'running';
-        const dotColor = isRunning ? '#a6e3a1' : '#f38ba8';
+        const stateClass = server.pack_only ? 'is-pack' : (isRunning ? 'is-running' : '');
+        const stateText = server.pack_only ? 'Solo pack' : (isRunning ? 'En marcha' : 'Detenido');
+        const name = server.display_name ?? '';
 
-        // Todo lo que viene del server.env (display_name, server_type, mc_version)
-        // se puede editar a mano: se inserta como texto, nunca como HTML.
-        const badgeStyle = 'background: #45475a; padding: 4px 8px; border-radius: 4px; font-size: 0.8rem;';
+        // Todo lo que viene del server.env se inserta como texto (o como src de imagen
+        // generado aquí), nunca como HTML.
         card.append(
-            h('div', { style: 'padding: 20px; background: #313244; border-radius: 10px; cursor: pointer; transition: 0.2s; border: 1px solid #45475a;' },
-                h('div', { style: 'display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px;' },
-                    h('h3', { style: 'margin: 0; font-size: 1.2rem; color: #cdd6f4;' }, server.display_name ?? ''),
-                    !server.pack_only && h('span', {
-                        style: `color: ${dotColor}; font-size: 1.2rem;`,
-                        title: isRunning ? 'En marcha' : 'Detenido',
-                        'aria-label': isRunning ? 'En marcha' : 'Detenido',
-                    }, '●'),
+            h('div', { className: 'server-card' },
+                h('div', { className: 'server-card-top' },
+                    avatar(server, name),
+                    h('div', { className: 'server-card-title' },
+                        h('h3', { title: name }, name),
+                        h('span', { className: `server-card-state ${stateClass}` }, stateText),
+                    ),
                 ),
-                h('div', { style: 'display: flex; gap: 5px; flex-wrap: wrap;' },
-                    h('span', { className: 'badge', style: badgeStyle }, String(server.server_type || '').toUpperCase()),
-                    h('span', { className: 'badge', style: badgeStyle }, `MC: ${server.mc_version ?? ''}`),
-                    server.pack_only && h('span', { className: 'badge', style: badgeStyle }, 'Solo pack'),
-                    server.id === lastId && h('span', { className: 'badge', style: badgeStyle + ' color: #cba6f7;' }, 'Último usado'),
+                h('div', { className: 'server-card-tags' },
+                    h('span', { className: 'chip' }, String(server.server_type || '').toUpperCase()),
+                    h('span', { className: 'chip' }, `MC ${server.mc_version ?? ''}`),
+                    server.id === lastId && h('span', { className: 'chip is-accent' }, 'Último usado'),
+                ),
+                h('div', { className: 'server-card-foot' },
+                    h('span', {}, server.pack_only ? 'Sin servidor de juego' : 'Puerto'),
+                    !server.pack_only && h('code', {}, String(server.port ?? '')),
                 ),
             ),
         );
@@ -70,10 +89,6 @@ export function renderServers(servers) {
             }
         });
 
-        card.onmouseover = () => card.firstElementChild.style.borderColor = '#cba6f7';
-        card.onmouseout = () => card.firstElementChild.style.borderColor = '#45475a';
-        card.addEventListener('focus', () => card.firstElementChild.style.borderColor = '#cba6f7');
-        card.addEventListener('blur', () => card.firstElementChild.style.borderColor = '#45475a');
 
         grid.appendChild(card);
     });

@@ -4,6 +4,7 @@ import { iniciarJuego, abrirCarpetaInstancia, sincronizarModpack, isSyncing, pre
 import { renderModsForInstance } from './mods.js';
 import { renderResourcePacksForInstance } from './resourcePacks.js';
 import { drawProfiles } from '../../ui/ui.js';
+import { isRunning, subscribeInstance } from '../../core/instanceState.js';
 import { showAlert, showConfirm } from '../../ui/dialogs.js';
 import { icon } from '../../core/icons.js';
 
@@ -64,8 +65,7 @@ export function initInstanceDetail() {
 
     btnPlayKill.addEventListener('click', async () => {
         if (!currentDetailProfileId) return;
-        const state = INSTANCE_STATE[currentDetailProfileId];
-        if (state && state.isRunning) {
+        if (isRunning(currentDetailProfileId)) {
             await invoke('kill_instance', { profileId: currentDetailProfileId });
             return;
         }
@@ -136,16 +136,9 @@ export function initInstanceDetail() {
 
     let logsFlushQueued = false;
 
-    listen('game-started', (event) => {
-        const { id } = event.payload;
-        INSTANCE_STATE[id] = { isRunning: true, logs: [] };
-        if (currentDetailProfileId === id) logsOutput.textContent = '';
-        setInstanceRunning(id, true);
-    });
-
     listen('game-log', (event) => {
         const { id, line } = event.payload;
-        if (!INSTANCE_STATE[id]) INSTANCE_STATE[id] = { isRunning: true, logs: [] };
+        if (!INSTANCE_STATE[id]) INSTANCE_STATE[id] = { logs: [] };
 
         const state = INSTANCE_STATE[id];
         state.logs.push(line);
@@ -161,20 +154,24 @@ export function initInstanceDetail() {
         }
     });
 
-    listen('game-stopped', (event) => {
-        const { id } = event.payload;
-        if (INSTANCE_STATE[id]) {
-            INSTANCE_STATE[id].isRunning = false;
-        }
-        if (currentDetailProfileId === id) {
-            updatePlayKillButton(id);
-        }
-    });
+    // Única suscripción al estado de las instancias (fuente: instanceState.js).
+    // Fase anterior por id, para detectar la transición a 'running' y reiniciar los logs.
+    const fasePrevia = new Map();
+    subscribeInstance((id, st) => {
+        const previa = fasePrevia.get(id);
+        fasePrevia.set(id, st.phase);
+        if (previa === st.phase) return; // solo cambios de fase, no ticks de progreso
 
-    document.addEventListener('lumineria:sync-state-changed', (e) => {
-        if (e.detail.id === currentDetailProfileId) {
-            setBusyState(e.detail.syncing);
+        if (st.phase === 'running' && previa !== 'running') {
+            INSTANCE_STATE[id] = { logs: [] };
+            if (currentDetailProfileId === id) logsOutput.textContent = '';
         }
+
+        if (id !== currentDetailProfileId) return;
+        if (st.phase === 'running') btnPlayKill.dataset.mode = '';
+        updatePlayKillButton(id);
+        // Mientras se instalan mods no se puede jugar desde el detalle (la tarjeta se pinta sola desde ui.js).
+        btnPlayKill.disabled = st.phase === 'syncing';
     });
 
 
@@ -229,7 +226,7 @@ export function openInstanceDetail(profileId, isLocal = false, localProfile = nu
     const profile = getCurrentProfile();
 
     if (!INSTANCE_STATE[profileId]) {
-        INSTANCE_STATE[profileId] = { isRunning: false, logs: [] };
+        INSTANCE_STATE[profileId] = { logs: [] };
     }
 
     title.innerText = profile?.title || profileId;
@@ -255,17 +252,6 @@ export function openInstanceDetail(profileId, isLocal = false, localProfile = nu
 
     if (!isLocal && (hasPackwiz || isOfficial) && !isSyncing(profileId) && debeAutoVerificar(profile)) {
         runSyncForCurrentInstance({ silent: true });
-    }
-}
-
-export function setInstanceRunning(profileId, isRunning) {
-    if (!INSTANCE_STATE[profileId]) INSTANCE_STATE[profileId] = { isRunning: false, logs: [] };
-    INSTANCE_STATE[profileId].isRunning = isRunning;
-    if (currentDetailProfileId === profileId) {
-        if (isRunning) {
-            btnPlayKill.dataset.mode = '';
-        }
-        updatePlayKillButton(profileId);
     }
 }
 
@@ -343,11 +329,10 @@ async function intentarPrepararCliente(profileId, profile, { silent = false, ret
 
 function updatePlayKillButton(profileId) {
     btnPlayKill.disabled = false;
-    const isRunning = INSTANCE_STATE[profileId]?.isRunning || false;
-    if (isRunning) {
+    if (isRunning(profileId)) {
         btnPlayKill.innerText = "Detener / Kill";
         btnPlayKill.classList.add('btn-kill');
-        statusText.innerText = "El juego se está ejecutando...";
+        statusText.innerText = "Jugando…";
     } else {
         btnPlayKill.innerText = "Jugar";
         btnPlayKill.classList.remove('btn-kill');

@@ -1,9 +1,11 @@
+import { setServerStatus, initActionState } from './actionState.js';
+import { serversStore, current, setCurrentServer, clearCurrentServer } from '../../core/appState.js';
 import {
     sendAction, confirmDelete, openServerFolder, listVelocityPlugins, listPackwizMods,
 } from '../../features/actions.js';
 import { openLogs, closeLogs } from '../../features/logs.js';
 import { withGuard } from '../guard.js';
-import { STATE } from '../../core/state.js';
+import { showConfirm } from '../confirmModal.js';
 import { EVENTS, on } from '../../core/events.js';
 import { initFilesTab, showFilesFor } from './files.js';
 import { initPluginsTab } from './plugins.js';
@@ -11,7 +13,9 @@ import { initSettingsTab } from './settings.js';
 import { initLogsTab } from './logs.js';
 import { initUpdatesTab } from './updates.js';
 import { initModsTab } from './mods.js';
+import { syncDiscoverAvailability } from './discover.js';
 import { initBackupsTab, showBackupsFor, setBackupsServerStatus } from './backups.js';
+import { initPublishTab } from './publish.js';
 
 export { handleFilesListEvent, handleFileContentEvent, refreshExplorers } from './files.js';
 export { handleVelocityPluginsListEvent } from './plugins.js';
@@ -19,7 +23,6 @@ export { appendPackwizLog, appendUpdateLog } from './logs.js';
 export { renderPackwizMods } from './mods.js';
 export { renderBackups, refreshBackups } from './backups.js';
 
-const current = STATE.current;
 
 const viewGrid = document.getElementById('view-grid');
 const viewDetail = document.getElementById('view-server-detail');
@@ -31,7 +34,7 @@ const statusTextEl = document.getElementById('detail-status-text');
 
 // Vuelve a la lista de servidores.
 function showGrid() {
-    current.id = null;
+    clearCurrentServer();
     viewDetail.classList.add('hidden');
     viewGrid.classList.remove('hidden');
 }
@@ -70,7 +73,25 @@ function initHeader() {
     }
 
     const btnStop = document.getElementById('btn-detail-stop');
-    if (btnStop) withGuard(btnStop, () => sendAction('stop_server', current.id));
+    if (btnStop) {
+        withGuard(btnStop, async () => {
+            // Al terminar la parada se vuelven a pedir las últimas líneas: incluyen los logs de cierre.
+            if (await sendAction('stop_server', current.id)) setTimeout(() => openLogs(current.id), 1000);
+        });
+    }
+
+    const btnKill = document.getElementById('btn-detail-kill');
+    if (btnKill) {
+        withGuard(btnKill, async () => {
+            const ok = await showConfirm(
+                'Kill mata el servidor al instante, sin guardar el mundo ni cerrar ordenadamente.\nPuedes perder el progreso reciente. Usa Detener salvo que esté colgado.',
+                'Forzar apagado (Kill)',
+                { danger: true, confirmLabel: 'Matar servidor' }
+            );
+            if (!ok) return;
+            if (await sendAction('kill_server', current.id)) setTimeout(() => openLogs(current.id), 1000);
+        });
+    }
 
     const btnRestart = document.getElementById('btn-detail-restart');
     if (btnRestart) {
@@ -98,6 +119,9 @@ function initHeader() {
 
 export function initServerDetail() {
     on(EVENTS.OPEN_SERVER, openServerDetail);
+    initActionState();
+    // Cada lista de servidores del agente actualiza el estado y el icono del servidor abierto.
+    serversStore.subscribe(syncCurrentServer);
     initHeader();
     initFilesTab();
     initPluginsTab();
@@ -106,12 +130,12 @@ export function initServerDetail() {
     initUpdatesTab();
     initModsTab();
     initBackupsTab();
+    initPublishTab();
 }
 
 export async function openServerDetail(server) {
-    current.id = server.id;
-    current.type = server.server_type;
-    current.mcVersion = server.mc_version;
+    lastStatus = null;
+    setCurrentServer({ id: server.id, type: server.server_type, mcVersion: server.mc_version, icon: server.icon ?? null });
 
     try { localStorage.setItem('lumineria.lastServerId', server.id); } catch { /* sin almacenamiento */ }
     if (titleEl) titleEl.innerText = server.display_name;
@@ -148,6 +172,7 @@ export async function openServerDetail(server) {
     document.getElementById('tab-btn-velocity-plugins')?.classList.toggle('hidden', !usesDirectPlugins);
     document.getElementById('card-update-mods-packwiz')?.classList.toggle('hidden', isVelocity);
     document.getElementById('card-update-plugins-velocity')?.classList.toggle('hidden', !usesDirectPlugins);
+    syncDiscoverAvailability();
 
     if (usesDirectPlugins) listVelocityPlugins(server.id);
     if (!isVelocity) listPackwizMods(server.id);
@@ -155,14 +180,30 @@ export async function openServerDetail(server) {
     showFilesFor(server, isVelocity);
 }
 
+let lastStatus = null;
+
+function syncCurrentServer(servers) {
+    if (!current.id) return;
+    const match = servers.find(s => s.id === current.id);
+    if (!match) return;
+    setCurrentServer({ icon: match.icon ?? null });
+    updateDetailStatus(match.status);
+}
+
 export function updateDetailStatus(status) {
     setBackupsServerStatus(status);
+    setServerStatus(status);
+    // El contenedor acaba de aparecer (instalación o reparación): ahora sí hay registros.
+    if (lastStatus === 'missing' && status !== 'missing' && current.id) openLogs(current.id);
+    lastStatus = status;
     if (!statusTextEl) return;
     const labels = {
-        running: '🟢 En ejecución',
-        stopped: '🔴 Detenido',
-        restarting: '🟡 Reiniciando',
-        missing: '⚠ Falta contenedor'
+        running: 'En ejecución',
+        stopped: 'Detenido',
+        restarting: 'Reiniciando',
+        missing: 'Falta contenedor'
     };
     statusTextEl.innerText = labels[status] || status;
+    statusTextEl.classList.toggle('on', status === 'running');
+    statusTextEl.classList.toggle('off', status === 'stopped' || status === 'missing');
 }

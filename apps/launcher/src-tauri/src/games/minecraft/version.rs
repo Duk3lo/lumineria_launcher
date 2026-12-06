@@ -7,7 +7,9 @@ pub async fn load_version_json(instance_dir: &Path, version_id: &str) -> Result<
         .join("versions")
         .join(version_id)
         .join(format!("{}.json", version_id));
-    let raw = tokio::fs::read_to_string(&path).await.map_err(|e| e.to_string())?;
+    let raw = tokio::fs::read_to_string(&path)
+        .await
+        .map_err(|e| e.to_string())?;
     serde_json::from_str(&raw).map_err(|e| e.to_string())
 }
 
@@ -19,7 +21,10 @@ pub fn load_merged_version<'a>(
         let mut current = load_version_json(instance_dir, version_id).await?;
         if let Some(parent_id) = current["inheritsFrom"].as_str().map(|s| s.to_string()) {
             let parent = load_merged_version(instance_dir, &parent_id).await?;
-            let vanilla_id = parent["_vanillaId"].as_str().unwrap_or(&parent_id).to_string();
+            let vanilla_id = parent["_vanillaId"]
+                .as_str()
+                .unwrap_or(&parent_id)
+                .to_string();
             current = merge_versions(parent, current);
             current["_vanillaId"] = Value::String(vanilla_id);
         } else {
@@ -37,7 +42,10 @@ pub fn merge_versions(parent: Value, mut child: Value) -> Value {
     child["libraries"] = Value::Array(dedupe_libraries(&libs));
 
     for key in ["jvm", "game"] {
-        let mut merged = parent["arguments"][key].as_array().cloned().unwrap_or_default();
+        let mut merged = parent["arguments"][key]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
         if let Some(child_args) = child["arguments"][key].as_array() {
             merged.extend(child_args.clone());
         }
@@ -87,7 +95,8 @@ pub fn dedupe_libraries(libs: &[Value]) -> Vec<Value> {
                 map.insert(key, lib.clone());
             }
             Some(existing) => {
-                let existing_has_downloads = existing["downloads"]["artifact"]["path"].as_str().is_some();
+                let existing_has_downloads =
+                    existing["downloads"]["artifact"]["path"].as_str().is_some();
                 if has_downloads || !existing_has_downloads {
                     map.insert(key, lib.clone());
                 }

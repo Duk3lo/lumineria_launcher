@@ -1,5 +1,6 @@
 import { updateStatus } from './status.js';
 import { STATE } from '../core/state.js';
+import { resetAppState } from '../core/appState.js';
 import { dismissDialog } from './confirmModal.js';
 import { forgetLogs } from '../features/logs.js';
 
@@ -78,5 +79,5 @@ function applyGate(online, wasOnline) {
     dismissDialog();
     document.querySelectorAll('.modal').forEach(modal => modal.classList.add('hidden'));
     forgetLogs();
-    STATE.current.id = null;
+    resetAppState();
 }

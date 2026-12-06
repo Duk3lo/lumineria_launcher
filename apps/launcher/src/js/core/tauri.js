@@ -38,6 +38,11 @@ export function listen(event, handler) {
     return tauri().event.listen(event, handler);
 }
 
+/** Abre una URL en el navegador del sistema (plugin shell). */
+export async function openExternal(url) {
+    await tauri().shell.open(url);
+}
+
 export const updater = new Proxy({}, {
     get: (_target, prop) => tauri().updater?.[prop]
 });

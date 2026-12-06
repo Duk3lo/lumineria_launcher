@@ -5,12 +5,14 @@ import {
     getProfiles, getBaseDirectory, getInstanceStatus, getAuthSession,
     saveProfileToDisk, syncSingleProfileFromDatabase,
 } from '../../core/state.js';
-import { invoke, listen } from '../../core/tauri.js';
+import { invoke } from '../../core/tauri.js';
 import { icon } from '../../core/icons.js';
 import { createSafeImage } from '../../core/domSafety.js';
-import { resolveRemoteEntry, resetLoaderVersionsCache } from '../../core/loaderVersions.js';
-import { updateCardProgress, isInstanceRunning } from '../../ui/ui.js';
+import { resolveRemoteEntry, resetLoaderVersionsCache, normalizeFabricEntry } from '../../core/loaderVersions.js';
+import { isRunning, subscribeInstance } from '../../core/instanceState.js';
+import { updateCardProgress } from '../../ui/ui.js';
 import { iniciarJuego, sincronizarModpack } from '../instances/launcher.js';
+import { showPackMods, clearPackModsCache } from './packMods.js';
 
 const CATALOG_TIMEOUT_MS = 8000;
 // Campos del catálogo que, si cambian, hacen que el botón diga "Actualizar".
@@ -27,6 +29,7 @@ export const playStore = createStore({
     pack: null,
     action: 'play',
     busy: false,
+    syncing: false,
     running: false,
     percent: 0,
     label: '',
@@ -44,8 +47,12 @@ export function serverOf(pack) {
     return { address: s.address, port };
 }
 
-export function decideAction(local, installed, remote) {
+export function decideAction(local, installed, rawRemote) {
     if (!local || !installed) return 'install';
+    // El catálogo publica Fabric como `fabric-<loader>`; el perfil local guarda `fabric-loader-<loader>-<mc>`.
+    const remote = (rawRemote.loader_name || '').toLowerCase() === 'fabric'
+        ? normalizeFabricEntry(rawRemote) || rawRemote
+        : rawRemote;
     const changed = UPDATE_FIELDS.some((f) => remote[f] != null && remote[f] !== local[f]);
     return changed ? 'update' : 'play';
 }
@@ -58,30 +65,112 @@ function withTimeout(promise, ms) {
     return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
+const FEATURED_STORE = 'lumineria.featuredPack';
+
+function readFeaturedStore() {
+    try {
+        const v = JSON.parse(localStorage.getItem(FEATURED_STORE) || 'null');
+        return v && v.id && v.entry ? v : null;
+    } catch {
+        return null;
+    }
+}
+
+async function showFeatured({ id, entry }) {
+    const local = getProfiles()[id];
+    let installed = false;
+    if (local) {
+        try { installed = (await getInstanceStatus(id)).installed; } catch (e) { console.warn(e); }
+    }
+    patch({
+        phase: 'ready', id, pack: entry,
+        action: decideAction(local, installed, entry),
+        running: isRunning(id),
+    });
+}
+
+// Se muestra al instante el último pack conocido (guardado en disco) y se comprueba el servidor
+// por detrás: si cambió algo, la tarjeta se actualiza sola.
 async function loadFeatured() {
-    patch({ phase: 'loading', message: '', isError: false });
     resetLoaderVersionsCache();
+    const stored = readFeaturedStore();
+    if (stored) {
+        await showFeatured(stored);
+    } else {
+        patch({ phase: 'loading', message: '', isError: false });
+    }
     try {
         const baseDir = await getBaseDirectory();
         const featured = await withTimeout(invoke('fetch_featured_pack', { baseDir }), CATALOG_TIMEOUT_MS);
         if (!featured) {
-            patch({ phase: 'empty', emptyText: 'Todavía no hay un pack destacado. Vuelve a probar en un rato.' });
+            if (!stored) patch({ phase: 'empty', emptyText: 'Todavía no hay un pack destacado. Vuelve a probar en un rato.' });
             return;
         }
-        const { id, entry } = featured;
-        const local = getProfiles()[id];
-        let installed = false;
-        if (local) {
-            try { installed = (await getInstanceStatus(id)).installed; } catch (e) { console.warn(e); }
+        try { localStorage.setItem(FEATURED_STORE, JSON.stringify(featured)); } catch (e) { console.warn(e); }
+        if (!stored || JSON.stringify(stored) !== JSON.stringify(featured)) {
+            if (!playStore.get().busy) await showFeatured(featured);
         }
-        patch({
-            phase: 'ready', id, pack: entry,
-            action: decideAction(local, installed, entry),
-            running: isInstanceRunning(id),
-        });
     } catch (e) {
         console.warn('Jugar ahora: catálogo no disponible:', e);
-        patch({ phase: 'empty', emptyText: 'No pudimos conectar con Lumineria. Revisa tu conexión a internet.' });
+        if (stored) return; // se sigue con lo guardado
+        const detail = String(e?.message || e || '').slice(0, 160);
+        patch({ phase: 'empty', emptyText: `No pudimos conectar con Lumineria. Revisa tu conexión a internet.${detail ? ` (${detail})` : ''}` });
+    }
+}
+
+let refreshing = false;
+
+function paintRefresh(label, spin = false) {
+    const btn = $('play-refresh-btn');
+    btn.replaceChildren(icon('refresh-cw', { size: 16 }), label);
+    btn.disabled = refreshing;
+    btn.classList.toggle('is-busy', spin);
+}
+
+/** Botón «Actualizar»: pide el catálogo y la lista de mods otra vez, sin ocultar la tarjeta. */
+async function refreshNow() {
+    const s = playStore.get();
+    if (refreshing || s.phase !== 'ready' || s.busy || s.syncing || s.running) return;
+    refreshing = true;
+    paintRefresh('Actualizando…', true);
+    try {
+        const baseDir = await getBaseDirectory();
+        const featured = await withTimeout(
+            invoke('fetch_featured_pack', { baseDir, force: true }),
+            CATALOG_TIMEOUT_MS,
+        );
+        resetLoaderVersionsCache();
+        clearPackModsCache($('play-mods'));
+        if (featured) {
+            const { id, entry } = featured;
+            const local = getProfiles()[id];
+            let installed = false;
+            if (local) {
+                try { installed = (await getInstanceStatus(id)).installed; } catch (e) { console.warn(e); }
+            }
+            patch({ id, pack: entry, action: decideAction(local, installed, entry), message: '', isError: false });
+            showPackMods($('play-mods'), entry.packwiz_url);
+            // Pack ya instalado: se verifican los mods y solo se baja lo que falte (Jugar queda bloqueado mientras tanto).
+            if (local && installed) {
+                paintRefresh('Comprobando…', true);
+                try {
+                    await sincronizarModpack(id, { silent: true });
+                    clearPackModsCache($('play-mods'));
+                    showPackMods($('play-mods'), entry.packwiz_url);
+                } catch (e) {
+                    console.warn('No se pudieron instalar los mods nuevos:', e);
+                    patch({ message: 'No se pudieron instalar los mods nuevos. Inténtalo de nuevo.', isError: true });
+                }
+            }
+        }
+        refreshing = false;
+        paintRefresh('Al día');
+        setTimeout(() => { if (!refreshing) paintRefresh('Actualizar'); }, 2000);
+    } catch (e) {
+        console.warn('Actualizar: sin conexión:', e);
+        refreshing = false;
+        paintRefresh('Actualizar');
+        patch({ message: 'No se pudo comprobar si hay novedades. Revisa tu conexión.', isError: true });
     }
 }
 
@@ -147,7 +236,7 @@ async function refreshAction() {
     if (local) {
         try { installed = (await getInstanceStatus(id)).installed; } catch (e) { console.warn(e); }
     }
-    patch({ action: decideAction(local, installed, pack), running: isInstanceRunning(id) });
+    patch({ action: decideAction(local, installed, pack), running: isRunning(id) });
 }
 
 const ACTION_TEXT = { install: 'Instalar', update: 'Actualizar', play: 'Jugar' };
@@ -165,8 +254,9 @@ function render(s) {
     $('play-empty-text').textContent = s.emptyText;
     if (s.phase !== 'ready') return;
 
-    if ($('play-card').dataset.packId !== s.id) {
-        $('play-card').dataset.packId = s.id;
+    const sig = JSON.stringify([s.id, s.pack.title, s.pack.image, s.pack.mc_version, s.pack.loader_name, serverOf(s.pack)]);
+    if ($('play-card').dataset.packSig !== sig) {
+        $('play-card').dataset.packSig = sig;
         $('play-cover').replaceChildren(createSafeImage(s.pack.image || 'assets/logo.png', { className: 'play-cover-img' }));
         $('play-title').textContent = s.pack.title;
         $('play-version').textContent = s.pack.mc_version;
@@ -174,6 +264,8 @@ function render(s) {
         const server = serverOf(s.pack);
         $('play-server').textContent = server ? `Servidor: ${server.address}:${server.port}` : '';
     }
+    // En segundo plano: no bloquea el botón y no vuelve a pedir un pack ya cargado.
+    showPackMods($('play-mods'), s.pack.packwiz_url);
 
     const btn = $('play-main-btn');
     let text;
@@ -181,10 +273,13 @@ function render(s) {
     if (s.busy) { text = 'Cancelar'; iconName = 'x'; }
     else if (s.running) { text = 'Detener'; iconName = 'x'; }
     else { text = ACTION_TEXT[s.action]; iconName = ACTION_ICON[s.action]; }
+    if (s.syncing && !s.busy && !s.running) { text = 'Comprobando mods…'; iconName = 'loader'; }
     btn.replaceChildren(icon(iconName, { size: 24 }), text);
     btn.classList.toggle('btn-kill', s.busy || s.running);
+    btn.disabled = s.syncing && !s.busy;
+    $('play-refresh-btn').disabled = refreshing || s.syncing || s.busy;
 
-    $('play-state').textContent = s.running ? 'Minecraft está abierto.' : s.busy ? 'Preparando todo...' : STATE_TEXT[s.action];
+    $('play-state').textContent = s.syncing && !s.busy ? 'Comprobando que tengas todos los mods…' : s.running ? 'Jugando ahora…' : s.busy ? 'Preparando todo...' : STATE_TEXT[s.action];
 
     const progress = $('play-progress');
     progress.classList.toggle('hidden', !s.busy);
@@ -210,24 +305,28 @@ export function initPlayNow() {
     retry.replaceChildren(icon('refresh-cw'), 'Reintentar');
     retry.addEventListener('click', loadFeatured);
     $('play-main-btn').addEventListener('click', onMainClick);
+    paintRefresh('Actualizar');
+    $('play-refresh-btn').addEventListener('click', refreshNow);
 
+    // Única suscripción al estado de la instancia (running/syncing/preparing) desde instanceState.
+    subscribeInstance((id, st) => {
+        if (id !== playStore.get().id) return;
+        const actual = playStore.get();
+        if (actual.busy && st.percent > 0 && (st.percent !== actual.percent || (st.label && st.label !== actual.label))) {
+            patch({ percent: st.percent, label: st.label || actual.label });
+        }
+        patch({
+            running: st.phase === 'running',
+            syncing: st.phase === 'syncing',
+            ...(st.phase === 'running' ? { message: '' } : {}),
+        });
+        if (st.phase === 'idle') refreshAction();
+    });
     playStore.subscribe(render);
     render(playStore.get());
 
-    document.addEventListener('lumineria:card-progress', (e) => {
-        const { id, percent, label } = e.detail;
-        const s = playStore.get();
-        if (!s.busy || id !== s.id || percent <= 0) return;
-        patch({ percent: Math.min(percent, 100), label: label || s.label });
-    });
     document.addEventListener('lumineria:status', (e) => {
         const { text } = e.detail;
         if (/^Error|^Descarga cancelada/.test(text)) patch({ message: text, isError: text.startsWith('Error') });
-    });
-    listen('game-started', (e) => {
-        if (e.payload.id === playStore.get().id) patch({ running: true, message: '' });
-    });
-    listen('game-stopped', (e) => {
-        if (e.payload.id === playStore.get().id) { patch({ running: false }); refreshAction(); }
     });
 }

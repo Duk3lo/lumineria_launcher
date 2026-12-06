@@ -1,6 +1,6 @@
 use serde_json::Value;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::error::LauncherError;
 use crate::{net, pathguard};
@@ -40,11 +40,13 @@ pub async fn load_profiles(base_dir: String) -> Result<Value, LauncherError> {
     let path = PathBuf::from(&base_dir).join("profiles.json");
     if !path.exists() {
         tokio::fs::create_dir_all(&base_dir).await?;
-        
+
         let default_profiles = serde_json::json!({});
-        tokio::fs::write(&path, serde_json::to_string_pretty(&default_profiles).unwrap())
-            .await
-            ?;
+        tokio::fs::write(
+            &path,
+            serde_json::to_string_pretty(&default_profiles).unwrap(),
+        )
+        .await?;
         return Ok(default_profiles);
     }
     let data = tokio::fs::read_to_string(&path).await?;
@@ -52,10 +54,14 @@ pub async fn load_profiles(base_dir: String) -> Result<Value, LauncherError> {
 }
 
 #[tauri::command]
-pub async fn save_profile(base_dir: String, profile_id: String, profile_data: Value) -> Result<(), LauncherError> {
+pub async fn save_profile(
+    base_dir: String,
+    profile_id: String,
+    profile_data: Value,
+) -> Result<(), LauncherError> {
     let path = PathBuf::from(&base_dir).join("profiles.json");
     tokio::fs::create_dir_all(&base_dir).await?;
-    
+
     let mut profiles: Value = if path.exists() {
         let data = tokio::fs::read_to_string(&path).await.unwrap_or_default();
         serde_json::from_str(&data).unwrap_or(serde_json::json!({}))
@@ -64,41 +70,86 @@ pub async fn save_profile(base_dir: String, profile_id: String, profile_data: Va
     };
 
     profiles[&profile_id] = profile_data;
-    tokio::fs::write(&path, serde_json::to_string_pretty(&profiles).unwrap())
-        .await
-        ?;
+    tokio::fs::write(&path, serde_json::to_string_pretty(&profiles).unwrap()).await?;
     Ok(())
 }
 
+/// Catálogo que viaja dentro del launcher: con él se abre al instante y sin red.
+/// Cada release lo regenera con el `modpacks.json` publicado.
+const EMBEDDED_CATALOG: &str = include_str!("../../default-catalog.json");
+/// Mientras la copia en disco sea más joven que esto no se pregunta al servidor.
+const CATALOG_FRESH_SECS: u64 = 30 * 60;
+/// Tope de espera a la red; pasado el tiempo se usa lo que ya hay.
+const CATALOG_NETWORK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(4);
+
+fn embedded_catalog() -> Value {
+    serde_json::from_str(EMBEDDED_CATALOG).unwrap_or_else(|_| serde_json::json!({}))
+}
+
+/// Copia guardada en disco y su antigüedad en segundos.
+fn read_catalog_cache(path: &Path) -> Option<(Value, u64)> {
+    let value: Value = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
+    let age = std::fs::metadata(path)
+        .ok()?
+        .modified()
+        .ok()?
+        .elapsed()
+        .map(|d| d.as_secs())
+        .unwrap_or(u64::MAX);
+    value.is_object().then_some((value, age))
+}
+
+/// Catálogo oficial sin esperas largas: copia reciente → servidor (máx. 4 s) → copia vieja → el incluido.
 #[tauri::command]
-pub async fn fetch_official_modpacks(base_dir: String) -> Result<Value, LauncherError> {
-    let config_path = PathBuf::from(&base_dir).join("launcher_config.json");
+pub async fn fetch_official_modpacks(
+    base_dir: String,
+    force: Option<bool>,
+) -> Result<Value, LauncherError> {
+    fetch_catalog(base_dir, force.unwrap_or(false)).await
+}
+
+/// Con `force` se ignora la copia reciente y se pregunta al servidor (botón «Actualizar»).
+pub async fn fetch_catalog(base_dir: String, force: bool) -> Result<Value, LauncherError> {
+    let base = PathBuf::from(&base_dir);
+    let config_path = base.join("launcher_config.json");
     if !config_path.exists() {
-        tokio::fs::create_dir_all(&base_dir).await?;
+        tokio::fs::create_dir_all(&base).await?;
         let default_config = serde_json::json!({ "api_url": net::modpacks_api_url() });
-        tokio::fs::write(&config_path, serde_json::to_string_pretty(&default_config).unwrap())
-            .await
-            ?;
+        tokio::fs::write(
+            &config_path,
+            serde_json::to_string_pretty(&default_config).unwrap(),
+        )
+        .await?;
     }
-    let config_data = tokio::fs::read_to_string(&config_path).await?;
-    let config: Value = serde_json::from_str(&config_data)?;
-    
-    let url = config["api_url"].as_str().unwrap_or(net::modpacks_api_url());
+    let cache_path = base.join("catalog_cache.json");
+    let cached = read_catalog_cache(&cache_path);
+    if let Some((value, age)) = &cached {
+        if !force && *age < CATALOG_FRESH_SECS {
+            return Ok(value.clone());
+        }
+    }
 
-    let response = net::http_client()
-        .get(url)
-        .send()
+    let config: Value = tokio::fs::read_to_string(&config_path)
         .await
-        .map_err(|e| LauncherError::Network(format!("Sin conexión: {}", e)))?;
-
-    if !response.status().is_success() {
-        return Err(LauncherError::Network(format!(
-            "El servidor respondió con error: {}",
-            response.status()
-        )));
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or(Value::Null);
+    // El api_url guardado (si lo cambió el usuario) se prueba primero; luego los espejos.
+    let mirrors = net::mirror_order(config["api_url"].as_str(), net::modpacks_api_urls());
+    let fetched = tokio::time::timeout(
+        CATALOG_NETWORK_TIMEOUT,
+        net::fetch_json_from_mirrors(net::http_client(), &mirrors),
+    )
+    .await;
+    match fetched {
+        Ok(Ok(value)) if value.is_object() => {
+            if let Ok(text) = serde_json::to_string(&value) {
+                let _ = tokio::fs::write(&cache_path, text).await;
+            }
+            Ok(value)
+        }
+        _ => Ok(cached.map(|(v, _)| v).unwrap_or_else(embedded_catalog)),
     }
-    let data: Value = response.json().await.map_err(|e| LauncherError::Network(format!("JSON inválido: {}", e)))?;
-    Ok(data)
 }
 
 #[tauri::command]
@@ -134,7 +185,8 @@ pub async fn delete_profile(
     profile_id: String,
 ) -> Result<(), LauncherError> {
     pathguard::validate_id(&profile_id).map_err(LauncherError::Validation)?;
-    let base_dir = pathguard::ensure_within_str(&base_dir, &[pathguard::app_base_dir(&app)]).map_err(LauncherError::Validation)?;
+    let base_dir = pathguard::ensure_within_str(&base_dir, &[pathguard::app_base_dir(&app)])
+        .map_err(LauncherError::Validation)?;
     let path = base_dir.join("profiles.json");
     if path.exists() {
         let data = tokio::fs::read_to_string(&path).await?;
@@ -144,12 +196,12 @@ pub async fn delete_profile(
             obj.remove(&profile_id);
         }
 
-        tokio::fs::write(&path, serde_json::to_string_pretty(&profiles).unwrap())
-            .await
-            ?;
+        tokio::fs::write(&path, serde_json::to_string_pretty(&profiles).unwrap()).await?;
     }
     let instances_dir = base_dir.join("instances");
-    let instance_path = pathguard::ensure_within(&instances_dir.join(&profile_id), &[instances_dir]).map_err(LauncherError::Validation)?;
+    let instance_path =
+        pathguard::ensure_within(&instances_dir.join(&profile_id), &[instances_dir])
+            .map_err(LauncherError::Validation)?;
     if instance_path.exists() {
         tokio::fs::remove_dir_all(&instance_path).await?;
     }
@@ -171,11 +223,13 @@ pub async fn load_launcher_config(base_dir: String) -> Result<Value, LauncherErr
     let config_path = PathBuf::from(&base_dir).join("launcher_config.json");
     if !config_path.exists() {
         tokio::fs::create_dir_all(&base_dir).await?;
-        
+
         let default_config = serde_json::json!({ "api_url": net::modpacks_api_url() });
-        tokio::fs::write(&config_path, serde_json::to_string_pretty(&default_config).unwrap())
-            .await
-            ?;
+        tokio::fs::write(
+            &config_path,
+            serde_json::to_string_pretty(&default_config).unwrap(),
+        )
+        .await?;
         return Ok(default_config);
     }
     let data = tokio::fs::read_to_string(&config_path).await?;
@@ -186,11 +240,9 @@ pub async fn load_launcher_config(base_dir: String) -> Result<Value, LauncherErr
 pub async fn save_launcher_config(base_dir: String, api_url: String) -> Result<(), LauncherError> {
     let config_path = PathBuf::from(&base_dir).join("launcher_config.json");
     tokio::fs::create_dir_all(&base_dir).await?;
-    
+
     let config = serde_json::json!({ "api_url": api_url });
-    tokio::fs::write(&config_path, serde_json::to_string_pretty(&config).unwrap())
-        .await
-        ?;
+    tokio::fs::write(&config_path, serde_json::to_string_pretty(&config).unwrap()).await?;
     Ok(())
 }
 
@@ -198,7 +250,8 @@ pub async fn save_launcher_config(base_dir: String, api_url: String) -> Result<(
 pub async fn delete_vanilla_version(version_id: String) -> Result<(), LauncherError> {
     pathguard::validate_id(&version_id).map_err(LauncherError::Validation)?;
     let versions_dir = PathBuf::from(get_minecraft_default_path()).join("versions");
-    let path = pathguard::ensure_within(&versions_dir.join(&version_id), &[versions_dir]).map_err(LauncherError::Validation)?;
+    let path = pathguard::ensure_within(&versions_dir.join(&version_id), &[versions_dir])
+        .map_err(LauncherError::Validation)?;
     if path.exists() {
         tokio::fs::remove_dir_all(&path).await?;
     }
@@ -212,9 +265,11 @@ pub async fn cleanup_old_version(
     old_version_id: String,
 ) -> Result<(), LauncherError> {
     pathguard::validate_id(&old_version_id).map_err(LauncherError::Validation)?;
-    let instance_dir = pathguard::ensure_within_str(&instance_dir, &pathguard::allowed_roots(&app)).map_err(LauncherError::Validation)?;
+    let instance_dir = pathguard::ensure_within_str(&instance_dir, &pathguard::allowed_roots(&app))
+        .map_err(LauncherError::Validation)?;
     let versions_dir = instance_dir.join("versions");
-    let path = pathguard::ensure_within(&versions_dir.join(&old_version_id), &[versions_dir]).map_err(LauncherError::Validation)?;
+    let path = pathguard::ensure_within(&versions_dir.join(&old_version_id), &[versions_dir])
+        .map_err(LauncherError::Validation)?;
     if path.exists() {
         tokio::fs::remove_dir_all(&path).await?;
     }
@@ -223,6 +278,32 @@ pub async fn cleanup_old_version(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn el_catalogo_incluido_es_valido_y_trae_el_pack() {
+        let c = embedded_catalog();
+        let pack = &c["kondra-creations"];
+        assert!(pack["packwiz_url"]
+            .as_str()
+            .unwrap()
+            .starts_with("https://"));
+        assert!(!pack["packwiz_url"].as_str().unwrap().contains("localhost"));
+    }
+
+    #[test]
+    fn copia_en_disco_solo_si_es_un_objeto() {
+        let dir = std::env::temp_dir().join(format!("lum-cat-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let ok = dir.join("ok.json");
+        std::fs::write(&ok, r#"{"a":{}}"#).unwrap();
+        let (v, age) = read_catalog_cache(&ok).unwrap();
+        assert!(v.get("a").is_some() && age < 60);
+        let mal = dir.join("mal.json");
+        std::fs::write(&mal, "[1]").unwrap();
+        assert!(read_catalog_cache(&mal).is_none());
+        assert!(read_catalog_cache(&dir.join("no.json")).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     use super::*;
 
     fn tmp(name: &str) -> String {
@@ -243,15 +324,21 @@ mod tests {
     #[tokio::test]
     async fn save_profile_persiste_y_tolera_json_corrupto() {
         let dir = tmp("save");
-        save_profile(dir.clone(), "a".into(), serde_json::json!({ "x": 1 })).await.unwrap();
-        save_profile(dir.clone(), "b".into(), serde_json::json!({ "y": 2 })).await.unwrap();
+        save_profile(dir.clone(), "a".into(), serde_json::json!({ "x": 1 }))
+            .await
+            .unwrap();
+        save_profile(dir.clone(), "b".into(), serde_json::json!({ "y": 2 }))
+            .await
+            .unwrap();
         let v = load_profiles(dir.clone()).await.unwrap();
         assert_eq!(v["a"]["x"], 1);
         assert_eq!(v["b"]["y"], 2);
 
         std::fs::write(PathBuf::from(&dir).join("profiles.json"), "{roto").unwrap();
         assert!(load_profiles(dir.clone()).await.is_err());
-        save_profile(dir.clone(), "c".into(), serde_json::json!(true)).await.unwrap();
+        save_profile(dir.clone(), "c".into(), serde_json::json!(true))
+            .await
+            .unwrap();
         let v = load_profiles(dir.clone()).await.unwrap();
         assert_eq!(v["c"], true);
         let _ = std::fs::remove_dir_all(&dir);
@@ -262,7 +349,9 @@ mod tests {
         let dir = tmp("cfg");
         let c = load_launcher_config(dir.clone()).await.unwrap();
         assert!(c["api_url"].is_string());
-        save_launcher_config(dir.clone(), "http://x/m.json".into()).await.unwrap();
+        save_launcher_config(dir.clone(), "http://x/m.json".into())
+            .await
+            .unwrap();
         let c = load_launcher_config(dir.clone()).await.unwrap();
         assert_eq!(c["api_url"], "http://x/m.json");
         let _ = std::fs::remove_dir_all(&dir);

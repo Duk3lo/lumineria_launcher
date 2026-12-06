@@ -10,6 +10,8 @@ export function switchTab(tab) {
     const subtitle = document.getElementById('conn-subtitle');
     document.getElementById('view-trash')?.classList.add('hidden');
     document.getElementById('btn-nav-trash')?.classList.remove('active');
+    document.getElementById('view-publish-settings')?.classList.add('hidden');
+    document.getElementById('btn-publish-settings')?.classList.remove('active');
 
     if (tab === 'local') {
         if (btnLocal) btnLocal.classList.add('active');

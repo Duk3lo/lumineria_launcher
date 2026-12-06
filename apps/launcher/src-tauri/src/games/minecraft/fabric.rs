@@ -10,7 +10,9 @@ pub async fn ensure_fabric_profile(
     loader_version: String,
 ) -> Result<String, String> {
     let version_id = format!("fabric-loader-{}-{}", loader_version, mc_version);
-    let version_dir = PathBuf::from(&instance_dir).join("versions").join(&version_id);
+    let version_dir = PathBuf::from(&instance_dir)
+        .join("versions")
+        .join(&version_id);
     let json_path = version_dir.join(format!("{}.json", version_id));
 
     if json_path.exists() {
@@ -35,7 +37,8 @@ pub async fn ensure_fabric_profile(
         .await
         .map_err(|e| e.to_string())?;
 
-    let _: Value = serde_json::from_str(&raw).map_err(|e| format!("Perfil de Fabric inválido: {}", e))?;
+    let _: Value =
+        serde_json::from_str(&raw).map_err(|e| format!("Perfil de Fabric inválido: {}", e))?;
 
     tokio::fs::write(&json_path, &raw)
         .await

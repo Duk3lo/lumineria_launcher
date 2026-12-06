@@ -39,7 +39,11 @@ pub struct ModMeta {
 pub struct ModDownload {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
-    #[serde(rename = "hash-format", default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        rename = "hash-format",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
     pub hash_format: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hash: Option<String>,
@@ -88,7 +92,8 @@ mod-id = "AANobbMI"
 
     #[test]
     fn parses_pack_and_index() {
-        let pack: PackToml = toml::from_str("name = \"P\"\n[index]\nfile = \"index.toml\"\n").unwrap();
+        let pack: PackToml =
+            toml::from_str("name = \"P\"\n[index]\nfile = \"index.toml\"\n").unwrap();
         assert_eq!(pack.index.file, "index.toml");
         let index: IndexToml = toml::from_str(
             "[[files]]\nfile = \"mods/a.pw.toml\"\nmetafile = true\n[[files]]\nfile = \"config/b.json\"\n",

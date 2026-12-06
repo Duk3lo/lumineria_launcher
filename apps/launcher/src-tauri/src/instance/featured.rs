@@ -8,8 +8,11 @@ use serde_json::{json, Value};
 /// Devuelve `{ id, entry }` del pack destacado o `null` si el catálogo no tiene.
 /// Falla si no hay red, para que la interfaz ofrezca reintentar.
 #[tauri::command]
-pub async fn fetch_featured_pack(base_dir: String) -> Result<Value, LauncherError> {
-    let catalog = profiles::fetch_official_modpacks(base_dir).await?;
+pub async fn fetch_featured_pack(
+    base_dir: String,
+    force: Option<bool>,
+) -> Result<Value, LauncherError> {
+    let catalog = profiles::fetch_catalog(base_dir, force.unwrap_or(false)).await?;
     Ok(featured_json(&catalog))
 }
 

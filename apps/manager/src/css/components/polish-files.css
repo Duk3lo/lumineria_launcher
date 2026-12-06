@@ -1,0 +1,132 @@
+/* Ajustes de pulido: files. Se carga después de server-cards.css. */
+
+/* ===== Archivos (#tab-config) ===== */
+
+/* Selector Modpack/Servidor: compacto, no ocupa todo el ancho. */
+#tab-config .fx-scope {
+    align-self: flex-start;
+    margin-bottom: 0;
+}
+
+/* Las dos columnas comparten altura: el detalle se estira hasta el final del explorador. */
+#tab-config .fx-layout {
+    align-items: stretch;
+    gap: 14px;
+}
+
+#tab-config .fx-detail {
+    gap: 12px;
+}
+
+#tab-config .fx-detail-foot {
+    margin-top: auto;
+}
+
+/* Zona de subida: botones alineados a la derecha y estado deshabilitado legible. */
+#tab-config .fx-dropzone {
+    padding: 12px 14px;
+    gap: 10px 14px;
+}
+
+#tab-config .fx-dropzone .toolbar,
+#tab-config .fx-dropzone > .fx-pick,
+#tab-config .fx-dropzone > .btn-sm {
+    flex: none;
+}
+
+#tab-config .fx-dropzone button:disabled {
+    opacity: 0.6;
+}
+
+/* Cabecera de la tarjeta de árbol: separación uniforme con el árbol. */
+#tab-config .fx-head {
+    padding-bottom: 12px;
+    margin-bottom: 12px;
+}
+
+#tab-config .fx-pane {
+    min-height: 300px;
+}
+
+/* ===== Copias (#tab-backups) ===== */
+
+/* Sin hint activo no debe quedar hueco bajo el título. */
+#tab-backups #backups-hint:empty {
+    display: none;
+}
+
+#tab-backups .card > .row {
+    gap: 8px;
+}
+
+#tab-backups .card > .row > input {
+    min-width: 200px;
+}
+
+/* La lista va pegada al formulario; sin margen fantasma cuando está vacía. */
+#tab-backups .backups-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 12px 0 0;
+    padding: 0;
+}
+
+#tab-backups .backups-list:empty {
+    margin: 0;
+}
+
+#tab-backups .backups-row {
+    margin: 0;
+    padding: 10px 12px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    color: var(--text);
+}
+
+#tab-backups .backups-row:hover {
+    border-color: var(--border-strong);
+}
+
+#tab-backups .backups-info strong {
+    font-weight: 600;
+    color: var(--text);
+}
+
+#tab-backups .backups-info span,
+#tab-backups .backups-empty {
+    color: var(--muted);
+    font-size: 0.8rem;
+}
+
+#tab-backups .backups-empty {
+    padding: 16px;
+    border: 1px dashed var(--border-strong);
+    border-radius: var(--radius-sm);
+    text-align: center;
+    list-style: none;
+}
+
+#tab-backups .backups-row .backups-delete {
+    background: var(--danger-soft);
+    border-color: transparent;
+    color: var(--danger);
+}
+
+#tab-backups .backups-row .backups-delete:hover:not(:disabled) {
+    background: var(--danger);
+    border-color: var(--danger);
+    color: #0b0d12;
+}
+
+#tab-backups button:disabled {
+    opacity: 0.6;
+}
+
+/* ===== Ventanas estrechas (1100 px o menos) ===== */
+@media (max-width: 1100px) {
+    #tab-config .fx-layout {
+        gap: 12px;
+    }
+}

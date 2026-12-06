@@ -65,6 +65,30 @@ async fn kill_instance(
     }
     Ok(())
 }
+/// Instancias cuyo juego sigue abierto: la interfaz lo pregunta al abrirse en vez de suponerlo.
+#[tauri::command]
+async fn running_instance_ids(state: tauri::State<'_, AppState>) -> Result<Vec<String>, String> {
+    Ok(state.running_processes.lock().await.keys().cloned().collect())
+}
+/// Sale del launcher. Con `kill_games` cierra antes los juegos abiertos; si no, los deja vivos.
+#[tauri::command]
+async fn exit_app(
+    kill_games: bool,
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+) -> Result<(), String> {
+    if kill_games {
+        let mut processes = state.running_processes.lock().await;
+        for (_, tx) in processes.drain() {
+            let _ = tx.send(());
+        }
+        drop(processes);
+        // Margen para que cada tarea mate su proceso antes de salir.
+        tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+    }
+    app.exit(0);
+    Ok(())
+}
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // Solo en desarrollo: en release un `.env` del directorio de trabajo podría
@@ -103,6 +127,21 @@ pub fn run() {
             });
             Ok(())
         })
+        // Con el juego abierto no se cierra a ciegas: la interfaz pregunta qué hacer.
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                let abiertos = window
+                    .state::<AppState>()
+                    .running_processes
+                    .try_lock()
+                    .map(|p| p.len())
+                    .unwrap_or(0);
+                if abiertos > 0 {
+                    api.prevent_close();
+                    let _ = tauri::Emitter::emit(window, "close-blocked", abiertos);
+                }
+            }
+        })
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
@@ -111,6 +150,8 @@ pub fn run() {
             ensure_dir,
             open_folder,
             kill_instance,
+            running_instance_ids,
+            exit_app,
             // --- Java ---
             java::recommended_java,
             java::verify_and_get_java,
@@ -169,6 +210,14 @@ pub fn run() {
             instance::packwiz::sync_packwiz_modpack,
             // --- Red ---
             net::check_url_reachable,
+            net::resolve_pack_url,
+            instance::pack_mods::fetch_pack_mods,
+            instance::pack_mods::fetch_pack_file_text,
+            instance::pack_defaults::apply_pack_defaults,
+            instance::user_mods::modrinth_search,
+            instance::user_mods::list_user_mods,
+            instance::user_mods::install_user_mod,
+            instance::user_mods::remove_user_mod,
             // --- GPU ---
             gpu::gpu_tier_label,
             gpu::get_gpu_info,

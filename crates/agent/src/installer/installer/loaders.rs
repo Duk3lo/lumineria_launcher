@@ -8,6 +8,46 @@ use std::path::Path;
 use tokio::fs;
 use tokio::sync::mpsc;
 
+/// Argumentos del instalador de Fabric. El nombre del flag es `-mcversion` en minúsculas:
+/// con `-mcVersion` el instalador lo ignora y descarga el Minecraft más reciente.
+fn fabric_installer_args(mc_version: &str, loader_version: &str, max_ram: &str) -> Vec<String> {
+    vec![
+        format!("-Xmx{max_ram}"),
+        "-jar".into(),
+        "fabric-installer.jar".into(),
+        "server".into(),
+        "-mcversion".into(),
+        mc_version.into(),
+        "-loader".into(),
+        loader_version.into(),
+        "-downloadMinecraft".into(),
+    ]
+}
+
+/// Versión de Minecraft que declara un `server.jar`, leída de su `version.json`.
+fn jar_minecraft_version(jar: &Path) -> Option<String> {
+    let file = std::fs::File::open(jar).ok()?;
+    let mut archive = zip::ZipArchive::new(file).ok()?;
+    let mut entry = archive.by_name("version.json").ok()?;
+    let mut text = String::new();
+    std::io::Read::read_to_string(&mut entry, &mut text).ok()?;
+    let json: serde_json::Value = serde_json::from_str(&text).ok()?;
+    json["id"].as_str().map(str::to_string)
+}
+
+/// Falla si el `server.jar` instalado no es de la versión pedida, en lugar de dejar un
+/// servidor que luego revienta al arrancar con un error de versión de Java.
+async fn verify_minecraft_jar(dest_dir: &Path, mc_version: &str) -> Result<()> {
+    let jar = dest_dir.join("server.jar");
+    let found = tokio::task::spawn_blocking(move || jar_minecraft_version(&jar)).await?;
+    match found {
+        Some(v) if v != mc_version => bail!(
+            "El instalador descargó Minecraft {v} en lugar de {mc_version}. Pulsa Reparar para reintentar."
+        ),
+        _ => Ok(()),
+    }
+}
+
 // Cada instalador recibe sus datos por separado; agruparlos en un struct obligaría
 // a tocar todas las llamadas sin cambiar el comportamiento.
 #[allow(clippy::too_many_arguments)]
@@ -55,21 +95,15 @@ pub async fn install_fabric(
         percentage: 60,
     });
 
-    let args = [
-        format!("-Xmx{max_ram}"),
-        "-jar".into(),
-        "fabric-installer.jar".into(),
-        "server".into(),
-        "-mcVersion".into(),
-        mc_version.into(),
-        "-loader".into(),
-        loader_version.into(),
-        "-downloadMinecraft".into(),
-    ];
+    let args = fabric_installer_args(mc_version, loader_version, max_ram);
+    let reused = super::cache::seed_libraries(dest_dir).await;
+    log_cache(tx, server_id, reused);
     let output = run_java(server_id, dest_dir, java_major, &args).await?;
     if !output.status.success() {
         bail!("Fallo en la ejecución de fabric-installer.");
     }
+    super::cache::share_libraries(dest_dir).await;
+    verify_minecraft_jar(dest_dir, mc_version).await?;
 
     let _ = fs::remove_file(installer_path).await;
     write_start_script(
@@ -119,6 +153,9 @@ pub async fn install_mod_installer(
         installer_name.into(),
         "--installServer".into(),
     ];
+
+    let reused = super::cache::seed_libraries(dest_dir).await;
+    log_cache(tx, server_id, reused);
 
     const MAX_RETRIES: u32 = 3;
     let mut last_joined = String::new();
@@ -176,6 +213,7 @@ pub async fn install_mod_installer(
         );
     }
 
+    super::cache::share_libraries(dest_dir).await;
     let _ = fs::remove_file(installer_path).await;
     if dest_dir.join("run.sh").exists() {
         write_start_script_run_sh(dest_dir).await?;
@@ -184,6 +222,15 @@ pub async fn install_mod_installer(
         write_start_script(dest_dir, "forge", min_ram, max_ram, &jar).await?;
     }
     Ok(())
+}
+
+fn log_cache(tx: &mpsc::UnboundedSender<ServerEvent>, server_id: &str, reused: usize) {
+    if reused > 0 {
+        let _ = tx.send(ServerEvent::PackwizLog {
+            id: server_id.to_string(),
+            line: format!("Reutilizando {reused} librerías de la caché compartida"),
+        });
+    }
 }
 
 /// Ejecuta `java <args>` en `dest_dir` con el runtime del servidor.
@@ -212,4 +259,20 @@ async fn find_launch_jar(dest_dir: &Path) -> Result<String> {
         }
     }
     best.ok_or_else(|| anyhow::anyhow!("No encontré un jar ejecutable tras la instalación"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fabric_installer_args;
+
+    #[test]
+    fn fabric_recibe_la_version_con_el_flag_en_minusculas() {
+        let args = fabric_installer_args("1.21.1", "0.20.1", "4G");
+        let pos = args
+            .iter()
+            .position(|a| a == "-mcversion")
+            .expect("flag -mcversion");
+        assert_eq!(args[pos + 1], "1.21.1");
+        assert!(!args.iter().any(|a| a == "-mcVersion"));
+    }
 }

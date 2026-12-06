@@ -1,9 +1,8 @@
 import { appendLine } from '../../features/logs.js';
 import { sendConsoleCommand } from '../../features/actions.js';
 import { createLogBuffer } from '../../utils/logBuffer.js';
-import { STATE } from '../../core/state.js';
+import { current } from '../../core/appState.js';
 
-const current = STATE.current;
 
 const bufferedPackwizLog = createLogBuffer(() => document.getElementById('packwiz-console'));
 const bufferedUpdateLog = createLogBuffer(() => document.getElementById('update-console'));

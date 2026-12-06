@@ -44,7 +44,11 @@ pub fn maven_to_path(name: &str) -> String {
 }
 
 pub fn build_classpath(instance_dir: &Path, version_json: &Value) -> Result<String, String> {
-    let separator = if cfg!(target_os = "windows") { ";" } else { ":" };
+    let separator = if cfg!(target_os = "windows") {
+        ";"
+    } else {
+        ":"
+    };
     let mut jars = Vec::new();
 
     if let Some(libs) = version_json["libraries"].as_array() {
@@ -110,7 +114,9 @@ pub async fn ensure_libraries(
         if !library_allowed(lib) {
             continue;
         }
-        let Some((rel_path, dl_url)) = library_download(lib) else { continue };
+        let Some((rel_path, dl_url)) = library_download(lib) else {
+            continue;
+        };
         let dest = instance_dir.join("libraries").join(&rel_path);
         if !dest.exists() {
             pending.push((rel_path, dl_url, dest));
@@ -144,7 +150,10 @@ pub async fn ensure_libraries(
         .await;
 
     // Cancelar tiene prioridad sobre cualquier otro error.
-    if results.iter().any(|r| matches!(r, Err(LauncherError::Cancelled))) {
+    if results
+        .iter()
+        .any(|r| matches!(r, Err(LauncherError::Cancelled)))
+    {
         return Err(LauncherError::Cancelled);
     }
     results.into_iter().collect::<Result<Vec<_>, _>>()?;
@@ -233,12 +242,22 @@ mod tests {
 
     #[test]
     fn library_download_usa_artifact_o_url_maven() {
-        let a = json!({ "downloads": { "artifact": { "path": "a/a.jar", "url": "http://x/a.jar" } } });
-        assert_eq!(library_download(&a), Some(("a/a.jar".into(), "http://x/a.jar".into())));
+        let a =
+            json!({ "downloads": { "artifact": { "path": "a/a.jar", "url": "http://x/a.jar" } } });
+        assert_eq!(
+            library_download(&a),
+            Some(("a/a.jar".into(), "http://x/a.jar".into()))
+        );
         let b = json!({ "name": "g:i:2", "url": "http://m/" });
-        assert_eq!(library_download(&b), Some(("g/i/2/i-2.jar".into(), "http://m/g/i/2/i-2.jar".into())));
+        assert_eq!(
+            library_download(&b),
+            Some(("g/i/2/i-2.jar".into(), "http://m/g/i/2/i-2.jar".into()))
+        );
         assert_eq!(library_download(&json!({ "name": "g:i:2" })), None);
-        assert_eq!(library_download(&json!({ "downloads": { "artifact": { "path": "p", "url": "" } } })), None);
+        assert_eq!(
+            library_download(&json!({ "downloads": { "artifact": { "path": "p", "url": "" } } })),
+            None
+        );
     }
 
     #[test]
@@ -270,7 +289,11 @@ mod tests {
                 { "name": "x:y:1", "rules": [{ "action": "allow", "os": { "name": otro_os() } }] }
             ]
         });
-        let sep = if cfg!(target_os = "windows") { ";" } else { ":" };
+        let sep = if cfg!(target_os = "windows") {
+            ";"
+        } else {
+            ":"
+        };
         let cp = build_classpath(&dir, &v).unwrap();
         let partes: Vec<&str> = cp.split(sep).collect();
         assert_eq!(partes.len(), 3);

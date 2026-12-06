@@ -50,3 +50,95 @@
 .toggle-switch input:disabled + .toggle-slider { opacity: 0.4; cursor: default; }
 
 .mod-icon .icon { width: 18px; height: 18px; color: #fff; }
+.mod-icon img { width: 32px; height: 32px; border-radius: 8px; object-fit: cover; }
+
+.mod-badge {
+    font-size: 0.68rem; padding: 2px 8px; border-radius: 999px; white-space: nowrap;
+    border: 1px solid var(--border-soft); color: var(--text-dim);
+}
+
+/* Subpestañas Instalados / Descubrir dentro de la pestaña Mods */
+.mods-subtabs { display: flex; gap: 8px; border-bottom: 1px solid var(--border-soft); }
+.mods-subtab {
+    background: transparent; border: none; border-bottom: 2px solid transparent;
+    color: var(--text-dim); padding: 8px 14px; cursor: pointer; font-size: 0.9rem;
+}
+.mods-subtab:hover { color: var(--text); }
+.mods-subtab.active { color: var(--primary-glow); border-bottom-color: var(--primary-glow); }
+
+.mods-subpanel { display: flex; flex-direction: column; gap: 12px; flex: 1; min-height: 0; }
+
+.mods-published-note {
+    margin: 0; padding: 8px 12px; font-size: 0.82rem; color: var(--warning);
+    background: color-mix(in srgb, var(--warning) 12%, transparent);
+    border: 1px solid color-mix(in srgb, var(--warning) 30%, transparent); border-radius: var(--radius-sm);
+}
+
+.user-mods-section { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.user-mods-title {
+    margin: 0; font-size: 0.8rem; font-weight: 600; color: var(--text-dim);
+    text-transform: uppercase; letter-spacing: 0.04em;
+}
+.user-mod-row .mod-meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mod-remove-btn { padding: 6px 12px; font-size: 0.8rem; color: var(--danger); }
+
+/* Navegador "Descubrir" (Modrinth) */
+.mod-browser-toolbar { gap: 10px; }
+.mod-browser-sort {
+    background: rgba(255,255,255,0.05); border: 1px solid var(--border-soft);
+    border-radius: var(--radius-sm); padding: 10px 12px; color: var(--text); font-size: 0.9rem;
+}
+.mod-browser-sort option { background: var(--surface-brand); color: var(--text); }
+
+.mod-browser-status {
+    display: flex; align-items: center; gap: 12px; font-size: 0.82rem; color: var(--text-dim);
+}
+.mod-browser-retry { padding: 6px 12px; font-size: 0.8rem; }
+
+.mod-browser-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px;
+    align-content: start; overflow-y: auto; max-height: 50vh; padding-right: 4px;
+}
+.mod-browser-grid::-webkit-scrollbar { width: 6px; }
+.mod-browser-grid::-webkit-scrollbar-thumb { background: var(--primary-glow); border-radius: 10px; }
+.mod-browser-footer { display: flex; justify-content: center; }
+
+.mod-card {
+    display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 12px;
+    background: rgba(255,255,255,0.03); border: 1px solid var(--border-soft); border-radius: var(--radius-md);
+    transition: 0.2s ease;
+}
+.mod-card:hover { background: rgba(255,255,255,0.06); }
+.mod-card-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.mod-card-icon {
+    width: 48px; height: 48px; flex-shrink: 0; border-radius: 10px; overflow: hidden;
+    background: linear-gradient(135deg, var(--primary-glow), var(--secondary-glow));
+    display: flex; align-items: center; justify-content: center;
+}
+.mod-card-icon img { width: 48px; height: 48px; object-fit: cover; }
+.mod-card-icon .icon { width: 24px; height: 24px; color: #fff; }
+.mod-card-title-block { display: flex; flex-direction: column; min-width: 0; }
+.mod-card-title {
+    margin: 0; font-size: 0.92rem; font-weight: 600;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.mod-card-author {
+    font-size: 0.74rem; color: var(--text-dim);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.mod-card-desc {
+    margin: 0; font-size: 0.8rem; line-height: 1.35; color: var(--text-dim);
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+    overflow: hidden; text-overflow: ellipsis; min-height: calc(1.35em * 2);
+}
+.mod-card-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: auto; }
+.mod-card-downloads { font-size: 0.74rem; color: var(--text-dim); margin-right: auto; }
+.mod-install-btn { padding: 6px 14px; font-size: 0.8rem; }
+.mod-install-btn:disabled { opacity: 0.6; cursor: default; transform: none; filter: none; }
+
+/* Mods del pack que aún no se descargaron en esta instancia. */
+.mods-pending-note { padding: 8px 12px; margin-bottom: 6px; border-radius: var(--radius-sm); color: var(--text); background: rgba(250, 204, 21, 0.08); border: 1px solid rgba(250, 204, 21, 0.35); font-size: 0.9rem; }
+.pending-row { opacity: 0.75; border: 1px dashed var(--border-soft); }
+.mod-icon .play-mod-icon { width: 32px; height: 32px; flex: none; background: transparent; }
+.mods-pending-note { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.mods-pending-btn { padding: 6px 14px; min-width: 130px; }

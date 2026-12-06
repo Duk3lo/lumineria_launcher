@@ -89,11 +89,17 @@ mod tests {
     #[test]
     fn serializa_kind_y_message() {
         let v = serde_json::to_value(LauncherError::Validation("id malo".into())).unwrap();
-        assert_eq!(v, serde_json::json!({ "kind": "validation", "message": "id malo" }));
+        assert_eq!(
+            v,
+            serde_json::json!({ "kind": "validation", "message": "id malo" })
+        );
         let v = serde_json::to_value(LauncherError::Cancelled).unwrap();
         assert_eq!(v["kind"], "cancelled");
         let io = std::io::Error::new(std::io::ErrorKind::NotFound, "falta");
-        assert_eq!(serde_json::to_value(LauncherError::from(io)).unwrap()["kind"], "io");
+        assert_eq!(
+            serde_json::to_value(LauncherError::from(io)).unwrap()["kind"],
+            "io"
+        );
     }
 
     #[test]

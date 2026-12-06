@@ -4,9 +4,8 @@ import { h } from '../../utils/dom.js';
 import { showConfirm } from '../confirmModal.js';
 import { toastError, toastWarning } from '../toast.js';
 import { withGuard } from '../guard.js';
-import { STATE } from '../../core/state.js';
+import { current } from '../../core/appState.js';
 
-const current = STATE.current;
 const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
 let serverStatus = null;

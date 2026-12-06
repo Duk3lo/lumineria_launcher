@@ -1,5 +1,6 @@
 import { invoke } from '../core/tauri.js';
 import { STATE } from '../core/state.js';
+import { runtimesStore } from '../core/appState.js';
 import { invoke_ws_action } from './actions.js';
 import { updateStatus } from '../ui/status.js';
 import { setOptions } from '../utils/dom.js';
@@ -106,15 +107,13 @@ export async function updateLoaders() {
     const type = document.getElementById('new-type').value;
     const version = document.getElementById('new-version').value;
     const loaderSelect = document.getElementById('new-loader');
-    const loaderLbl = document.getElementById('loader-lbl');
+    const loaderField = document.getElementById('loader-field');
 
     if (type === 'paper' || type === 'velocity' || type === 'folia') {
-        loaderSelect.style.display = 'none';
-        loaderLbl.style.display = 'none';
+        loaderField.style.display = 'none';
         return;
     }
-    loaderSelect.style.display = 'block';
-    loaderLbl.style.display = 'block';
+    loaderField.style.display = '';
     loaderSelect.innerHTML = "<option>Cargando loaders...</option>";
 
     if (type === 'fabric') {
@@ -144,12 +143,62 @@ export async function updateLoaders() {
 function selectDefaultRuntime() {
     const select = document.getElementById('new-runtime');
     // Un agente antiguo no informa de sus runtimes: solo sabe de contenedores.
-    const legacy = STATE.runtimes.length === 0;
-    const hasContainers = legacy || STATE.runtimes.some(r => r === 'podman' || r === 'docker');
-    const hasProcess = STATE.runtimes.includes('process');
+    const legacy = runtimesStore.get().length === 0;
+    const hasContainers = legacy || runtimesStore.get().some(r => r === 'podman' || r === 'docker');
+    const hasProcess = runtimesStore.get().includes('process');
     select.querySelector('option[value="container"]').disabled = !hasContainers;
     select.querySelector('option[value="process"]').disabled = !hasProcess;
     select.value = hasContainers || !hasProcess ? 'container' : 'process';
+    refreshRuntimeAvailability();
+}
+
+const MOD_TYPES = ['neoforge', 'forge', 'fabric'];
+const RUNTIME_LABELS = { container: 'Contenedor', process: 'Java directo', pack_only: 'Solo pack' };
+
+// Refleja el valor de un <select> oculto en sus tarjetas (activa / deshabilitada).
+function syncTiles(containerId, select) {
+    document.querySelectorAll(`#${containerId} .tile`).forEach(tile => {
+        const opt = select.querySelector(`option[value="${tile.dataset.value}"]`);
+        tile.disabled = !!opt?.disabled;
+        const active = select.value === tile.dataset.value;
+        tile.classList.toggle('active', active);
+        tile.setAttribute('aria-pressed', String(active));
+    });
+}
+
+// "Solo pack" únicamente tiene sentido con un cargador de mods.
+function refreshRuntimeAvailability() {
+    const type = document.getElementById('new-type').value;
+    const runtime = document.getElementById('new-runtime');
+    const packOpt = runtime.querySelector('option[value="pack_only"]');
+    packOpt.disabled = !MOD_TYPES.includes(type);
+    if (packOpt.disabled && runtime.value === 'pack_only') {
+        const first = [...runtime.options].find(o => !o.disabled);
+        if (first) runtime.value = first.value;
+    }
+    syncTiles('runtime-tiles', runtime);
+    document.getElementById('resources-section').style.display = runtime.value === 'pack_only' ? 'none' : '';
+    updateSummary();
+}
+
+function slugify(name) {
+    return name.toLowerCase().replace(/[^a-z0-9]/g, '-').replace(/^-+|-+$/g, '');
+}
+
+function updateSummary() {
+    const val = id => document.getElementById(id).value;
+    const typeOpt = document.getElementById('new-type').selectedOptions[0];
+    const loader = document.getElementById('loader-field').style.display === 'none' ? '' : val('new-loader');
+    const chips = [typeOpt?.textContent, val('new-version'), loader, RUNTIME_LABELS[val('new-runtime')]]
+        .filter(Boolean);
+    if (val('new-runtime') !== 'pack_only') chips.push(`:${val('new-port')}`, `${val('new-min-ram')}–${val('new-max-ram')}`);
+    const box = document.getElementById('creator-summary');
+    box.replaceChildren(...chips.map(text => {
+        const chip = document.createElement('span');
+        chip.className = 'chip';
+        chip.textContent = text;
+        return chip;
+    }));
 }
 
 export async function submitCreateServer() {
@@ -169,7 +218,7 @@ export async function submitCreateServer() {
     if (!name) return void toastWarning("Escribe un nombre para el servidor.");
 
     // El agent rechaza ids que empiezan por '-', así que se recortan los guiones de los extremos.
-    const server_id = name.toLowerCase().replace(/[^a-z0-9]/g, '-').replace(/^-+|-+$/g, '');
+    const server_id = slugify(name);
     if (!server_id) return void toastWarning("El nombre debe contener al menos una letra o número.");
     const config = {
         display_name: name,
@@ -199,11 +248,14 @@ export function initCreator() {
         }
     };
 
+    const typeSelect = document.getElementById('new-type');
     document.getElementById('btn-new-server').onclick = async () => {
         selectDefaultRuntime();
+        syncTiles('type-tiles', typeSelect);
         document.getElementById('creator-modal').classList.remove('hidden');
         document.getElementById('new-name').focus();
         await refreshChoices();
+        updateSummary();
     };
 
     // Escape cierra el creador; Enter en el nombre lo envía
@@ -217,8 +269,35 @@ export function initCreator() {
         document.getElementById('creator-modal').classList.add('hidden');
     };
 
-    document.getElementById('new-type').onchange = refreshChoices;
+    const runtimeSelect = document.getElementById('new-runtime');
+    const bindTiles = (containerId, select) => {
+        document.querySelectorAll(`#${containerId} .tile`).forEach(tile => {
+            tile.onclick = () => {
+                if (tile.disabled) return;
+                select.value = tile.dataset.value;
+                select.dispatchEvent(new Event('change'));
+            };
+        });
+    };
+    bindTiles('type-tiles', typeSelect);
+    bindTiles('runtime-tiles', runtimeSelect);
 
-    document.getElementById('new-version').onchange = () => updateLoaders().catch(e => toastError(e, 'No se pudieron cargar los cargadores'));
+    typeSelect.onchange = async () => {
+        syncTiles('type-tiles', typeSelect);
+        refreshRuntimeAvailability();
+        await refreshChoices();
+        updateSummary();
+    };
+    runtimeSelect.onchange = refreshRuntimeAvailability;
+
+    document.getElementById('new-version').onchange = () => updateLoaders()
+        .then(updateSummary)
+        .catch(e => toastError(e, 'No se pudieron cargar los cargadores'));
+    document.getElementById('new-loader').addEventListener('change', updateSummary);
+    ['new-port', 'new-min-ram', 'new-max-ram'].forEach(id =>
+        document.getElementById(id).addEventListener('input', updateSummary));
+    document.getElementById('new-name').addEventListener('input', (e) => {
+        document.getElementById('new-id-preview').textContent = slugify(e.target.value) || '—';
+    });
     withGuard(document.getElementById('btn-submit-create'), submitCreateServer, 'Creando...');
 }

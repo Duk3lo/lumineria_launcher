@@ -39,7 +39,10 @@ async fn detect_best_adapter() -> Option<(GpuTier, String)> {
 }
 
 pub async fn detect_gpu_tier() -> GpuTier {
-    detect_best_adapter().await.map(|(tier, _)| tier).unwrap_or(GpuTier::None)
+    detect_best_adapter()
+        .await
+        .map(|(tier, _)| tier)
+        .unwrap_or(GpuTier::None)
 }
 
 pub async fn has_good_gpu() -> bool {
@@ -62,7 +65,13 @@ pub async fn gpu_tier_label() -> String {
 #[tauri::command]
 pub async fn get_gpu_info() -> GpuInfo {
     match detect_best_adapter().await {
-        Some((tier, name)) => GpuInfo { name, tier: tier_label(tier).into() },
-        None => GpuInfo { name: "No detectada".into(), tier: tier_label(GpuTier::None).into() },
+        Some((tier, name)) => GpuInfo {
+            name,
+            tier: tier_label(tier).into(),
+        },
+        None => GpuInfo {
+            name: "No detectada".into(),
+            tier: tier_label(GpuTier::None).into(),
+        },
     }
 }

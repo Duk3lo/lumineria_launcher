@@ -58,7 +58,43 @@ export async function resolveLatestLoaderVersion(loaderName, mcVersion) {
     return null;
 }
 
+/** Versión del loader de Fabric dentro de un `version_id` del catálogo (`fabric-0.20.1`), o `null`. */
+export function fabricLoaderVersionOf(versionId) {
+    const match = /^fabric-(\d+(?:\.\d+)+)$/.exec(versionId || '');
+    return match ? match[1] : null;
+}
+
+/** Entrada de Fabric con `version_id` y `loader_version` normalizados, sin red; `null` si no se puede. */
+export function normalizeFabricEntry(remote) {
+    const loaderVersion = remote.loader_version || fabricLoaderVersionOf(remote.version_id);
+    if (!loaderVersion || !remote.mc_version) return null;
+    return {
+        ...remote,
+        loader_version: loaderVersion,
+        version_id: `fabric-loader-${loaderVersion}-${remote.mc_version}`,
+    };
+}
+
+// Fabric no usa instalador: el launcher crea el perfil con `ensure_fabric_profile`, que
+// necesita `loader_version` y el id `fabric-loader-<loader>-<mc>` (el mismo del creador).
+async function resolveFabricEntry(remote) {
+    const known = normalizeFabricEntry(remote);
+    if (known) return known;
+    const res = await fetch(`https://meta.fabricmc.net/v2/versions/loader/${remote.mc_version}`);
+    const list = res.ok ? await res.json() : [];
+    const loaderVersion = list.find((v) => v.loader?.stable)?.loader?.version || list[0]?.loader?.version;
+    if (!loaderVersion) {
+        throw new Error(`No se encontró ninguna build de Fabric para Minecraft ${remote.mc_version}`);
+    }
+    return {
+        ...remote,
+        loader_version: loaderVersion,
+        version_id: `fabric-loader-${loaderVersion}-${remote.mc_version}`,
+    };
+}
+
 export async function resolveRemoteEntry(remote) {
+    if ((remote.loader_name || '').toLowerCase() === 'fabric') return resolveFabricEntry(remote);
     if (remote.version_id && remote.loader_url) return remote;
 
     const resolved = await resolveLatestLoaderVersion(remote.loader_name, remote.mc_version);

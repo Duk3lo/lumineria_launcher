@@ -1,5 +1,5 @@
-use std::fs;
 use crate::error::LauncherError;
+use std::fs;
 use std::path::PathBuf;
 
 use crate::instance::models::ModEntry;
@@ -13,7 +13,10 @@ pub fn is_mod_file(filename: &str) -> bool {
 }
 
 pub fn strip_mod_suffix(filename: &str) -> String {
-    filename.trim_end_matches(".disabled").trim_end_matches(".jar").to_string()
+    filename
+        .trim_end_matches(".disabled")
+        .trim_end_matches(".jar")
+        .to_string()
 }
 
 #[tauri::command]
@@ -45,11 +48,18 @@ pub fn list_mods(instance_dir: String) -> Result<Vec<ModEntry>, LauncherError> {
 }
 
 #[tauri::command]
-pub fn toggle_mod(instance_dir: String, filename: String, enable: bool) -> Result<String, LauncherError> {
+pub fn toggle_mod(
+    instance_dir: String,
+    filename: String,
+    enable: bool,
+) -> Result<String, LauncherError> {
     let dir = mods_dir(&instance_dir);
     let current = dir.join(&filename);
     if !current.exists() {
-        return Err(LauncherError::NotFound(format!("Archivo {} no existe", filename)));
+        return Err(LauncherError::NotFound(format!(
+            "Archivo {} no existe",
+            filename
+        )));
     }
 
     let base = strip_mod_suffix(&filename);
@@ -75,7 +85,10 @@ pub fn is_resource_pack_file(filename: &str) -> bool {
 }
 
 pub fn strip_resource_pack_suffix(filename: &str) -> String {
-    filename.trim_end_matches(".disabled").trim_end_matches(".zip").to_string()
+    filename
+        .trim_end_matches(".disabled")
+        .trim_end_matches(".zip")
+        .to_string()
 }
 
 #[tauri::command]
@@ -108,11 +121,18 @@ pub fn list_resource_packs(instance_dir: String) -> Result<Vec<ModEntry>, Launch
 }
 
 #[tauri::command]
-pub fn toggle_resource_pack(instance_dir: String, filename: String, enable: bool) -> Result<String, LauncherError> {
+pub fn toggle_resource_pack(
+    instance_dir: String,
+    filename: String,
+    enable: bool,
+) -> Result<String, LauncherError> {
     let dir = resource_packs_dir(&instance_dir);
     let current = dir.join(&filename);
     if !current.exists() {
-        return Err(LauncherError::NotFound(format!("Archivo {} no existe", filename)));
+        return Err(LauncherError::NotFound(format!(
+            "Archivo {} no existe",
+            filename
+        )));
     }
 
     let base = strip_resource_pack_suffix(&filename);

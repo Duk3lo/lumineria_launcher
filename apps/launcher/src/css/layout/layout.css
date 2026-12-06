@@ -32,7 +32,8 @@
     min-width: 0;
     height: 100%;
     overflow-y: auto;
-    will-change: scroll-position;
+    /* Reserva el hueco de la barra: así el contenido no se desplaza cuando aparece. */
+    scrollbar-gutter: stable;
     -webkit-overflow-scrolling: touch;
 }
 
@@ -87,4 +88,8 @@
 @keyframes viewFadeIn {
     from { opacity: 0; transform: translateY(10px); }
     to { opacity: 1; transform: translateY(0); }
+}
+/* Sin movimiento si el sistema lo pide, y en segundo plano no se anima el cristal. */
+@media (prefers-reduced-motion: reduce) {
+    .main-crystal-overlay { animation: none; }
 }

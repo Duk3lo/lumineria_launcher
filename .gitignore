@@ -40,3 +40,6 @@ generated-sources.json
 
 # Sidecar del agente copiado para el manager
 apps/manager/src-tauri/lumineria-agent-*
+
+# Variables locales: no se suben (pueden llevar claves)
+.env

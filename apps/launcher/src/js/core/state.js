@@ -235,7 +235,7 @@ export async function syncSingleProfileFromDatabase(id) {
     let changed = false;
     const merged = { ...local, is_official: true };
 
-    const FIELDS_TO_SYNC = ['title', 'mc_version', 'version_id', 'java_version', 'loader_name', 'loader_url', 'packwiz_url', 'image'];
+    const FIELDS_TO_SYNC = ['title', 'mc_version', 'version_id', 'java_version', 'loader_name', 'loader_url', 'loader_version', 'packwiz_url', 'image'];
 
     const versionChanged = remote.version_id !== local.version_id;
     const loaderChanged = remote.loader_name !== local.loader_name;

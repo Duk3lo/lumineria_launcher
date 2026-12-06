@@ -51,7 +51,9 @@ export function createSafeImage(url, { className = '', fallback = LOGO_CARD } = 
     let src = fallback;
     try {
         const parsed = new URL(url, window.location.href);
-        if (!['http:', 'https:', 'asset:', 'file:'].includes(parsed.protocol)) throw new Error('esquema no permitido');
+        // Ruta relativa (recursos de la app) o https; el catálogo remoto no puede pedir http:, file: ni asset:.
+        const isRelative = !/^[a-z][a-z0-9+.-]*:/i.test(String(url));
+        if (!isRelative && parsed.protocol !== 'https:') throw new Error('esquema no permitido');
         src = url === LOGO_FULL ? LOGO_CARD : parsed.href;
     } catch { /* se usa el fallback */ }
     img.addEventListener('error', () => {

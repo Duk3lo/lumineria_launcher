@@ -17,6 +17,20 @@ async fn write_launch_script(dest_dir: &Path, content: &str) -> Result<()> {
     Ok(())
 }
 
+/// Final común de los scripts: cierre ordenado del servidor al detener el contenedor.
+///
+/// Al recibir TERM/INT se manda el comando de parada por la consola de Minecraft (guarda el
+/// mundo y escribe los logs de cierre). Además hay que seguir esperando: `wait` vuelve en
+/// cuanto llega una señal atrapada, y si el script terminara ahí, PID 1 saldría y el
+/// contenedor mataría a Java a mitad del apagado.
+fn shutdown_tail(stop_command: &str) -> String {
+    format!(
+        "trap 'echo {stop_command} >&3' TERM INT\n\
+        wait \"$child\"\n\
+        while kill -0 \"$child\" 2>/dev/null; do wait \"$child\"; done\n"
+    )
+}
+
 pub async fn write_start_script(
     dest_dir: &Path,
     server_type: &str,
@@ -24,15 +38,27 @@ pub async fn write_start_script(
     max_ram: &str,
     jar_name: &str,
 ) -> Result<()> {
-    let launch = if server_type == "velocity" {
-        format!("java -Xms{min_ram} -Xmx{max_ram} -jar {jar_name}")
+    let (launch, stop_command) = if server_type == "velocity" {
+        (
+            format!("java -Xms{min_ram} -Xmx{max_ram} -jar {jar_name}"),
+            "end",
+        )
     } else {
-        format!("java -Xms{min_ram} -Xmx{max_ram} -jar {jar_name} nogui")
+        (
+            format!("java -Xms{min_ram} -Xmx{max_ram} -jar {jar_name} nogui"),
+            "stop",
+        )
     };
 
     let script = format!(
         "#!/bin/sh\n\
         cd /data\n\
+        # Sin el jar no hay nada que arrancar: se avisa y se sale con código 0 para que\n\
+        # el contenedor no entre en bucle de reinicios.\n\
+        if [ ! -f {jar_name} ]; then\n\
+        echo \"Falta {jar_name}: usa Actualizaciones > Reparar para reinstalar el servidor.\"\n\
+        exit 0\n\
+        fi\n\
         rm -f /data/console.in\n\
         mkfifo /data/console.in\n\
         # Abrimos el fifo en modo lectura-escritura: así nunca llega EOF\n\
@@ -42,19 +68,15 @@ pub async fn write_start_script(
         {launch} <&3 &\n\
         child=$!\n\
         \n\
-        # PID 1 en un contenedor ignora SIGTERM por defecto salvo que\n\
-        # instale un handler propio. Lo reenviamos al proceso real para\n\
-        # que Java pueda apagarse de forma prolija en vez de esperar\n\
-        # el timeout completo y recibir un SIGKILL.\n\
-        trap 'kill -TERM \"$child\" 2>/dev/null' TERM INT\n\
-        \n\
-        wait \"$child\"\n"
+        {tail}",
+        tail = shutdown_tail(stop_command)
     );
     write_launch_script(dest_dir, &script).await
 }
 
 pub async fn write_start_script_run_sh(dest_dir: &Path) -> Result<()> {
-    let script = "#!/bin/sh\n\
+    let script = format!(
+        "#!/bin/sh\n\
         cd /data\n\
         rm -f /data/console.in\n\
         mkfifo /data/console.in\n\
@@ -63,8 +85,32 @@ pub async fn write_start_script_run_sh(dest_dir: &Path) -> Result<()> {
         sh run.sh nogui <&3 &\n\
         child=$!\n\
         \n\
-        trap 'kill -TERM \"$child\" 2>/dev/null' TERM INT\n\
-        \n\
-        wait \"$child\"\n";
-    write_launch_script(dest_dir, script).await
+        {tail}",
+        tail = shutdown_tail("stop")
+    );
+    write_launch_script(dest_dir, &script).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::write_start_script;
+
+    #[tokio::test]
+    async fn el_script_avisa_y_sale_limpio_si_falta_el_jar() {
+        let dir = std::env::temp_dir().join(format!("lum-script-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        write_start_script(&dir, "fabric", "1G", "2G", "fabric-server-launch.jar")
+            .await
+            .unwrap();
+        let script = std::fs::read_to_string(dir.join("start.sh")).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        let check = script
+            .find("[ ! -f fabric-server-launch.jar ]")
+            .expect("comprobación del jar");
+        assert!(
+            check < script.find("mkfifo").unwrap(),
+            "se comprueba antes de arrancar"
+        );
+        assert!(script.contains("exit 0"));
+    }
 }

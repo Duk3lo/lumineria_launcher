@@ -13,33 +13,33 @@ import { createSafeImage } from '../core/domSafety.js';
 
 import { showAlert, showConfirm } from './dialogs.js';
 import { icon } from '../core/icons.js';
+import { getInstanceState, initInstanceState, subscribeInstance, setProgress } from '../core/instanceState.js';
 
 const statusText = document.getElementById('status-text');
 const profilesGrid = document.getElementById('profiles-grid');
 
-const runningInstances = new Set();
-const cardProgressState = new Map();
+const hideTimers = new Map();
 
-export function isInstanceRunning(id) {
-    return runningInstances.has(id);
-}
-
-export function setCardRunningState(id, isRunning) {
-    if (isRunning) runningInstances.add(id);
-    else runningInstances.delete(id);
-
-    const playBtn = document.getElementById(`play-btn-${id}`);
-    if (!playBtn) return;
-    playBtn.innerText = isRunning ? 'Detener' : 'Jugar';
-    playBtn.classList.toggle('btn-kill', isRunning);
-    playBtn.dataset.action = isRunning ? 'kill' : 'play';
+/** Pinta el botón de Jugar de una tarjeta según el estado único de la instancia. */
+function paintPlayButton(playBtn, st) {
+    const kill = st.phase === 'running' || st.phase === 'preparing';
+    playBtn.classList.toggle('btn-kill', kill);
+    playBtn.disabled = st.phase === 'syncing';
+    if (st.phase === 'running') { playBtn.innerText = 'Detener'; playBtn.dataset.action = 'kill'; }
+    else if (st.phase === 'preparing') { playBtn.innerText = 'Cancelar'; playBtn.dataset.action = 'cancel-prep'; }
+    else { playBtn.innerText = playBtn.dataset.idleLabel || 'Jugar'; playBtn.dataset.action = 'play'; }
 }
 
 export function initInstanceEventListeners() {
-    listen('game-started', (event) => setCardRunningState(event.payload.id, true));
-    listen('game-stopped', (event) => {
-        setCardRunningState(event.payload.id, false);
-        refreshCardStatus(event.payload.id);
+    initInstanceState();
+    const fasePrevia = new Map();
+    subscribeInstance((id, st) => {
+        applyCardProgressDOM(id);
+        if (fasePrevia.get(id) === st.phase) return; // el progreso no repinta el botón
+        fasePrevia.set(id, st.phase);
+        const playBtn = document.getElementById(`play-btn-${id}`);
+        if (playBtn) paintPlayButton(playBtn, st);
+        if (st.phase === 'idle') refreshCardStatus(id);
     });
 }
 
@@ -98,42 +98,88 @@ export async function drawProfiles(type = null) {
     lastGridSignature = signature;
 
     const fragment = document.createDocumentFragment();
-    if (ids.length > 0) {
-        fragment.appendChild(buildSection(
-            type === 'custom' ? "Mis Instancias Personalizadas" : "Detectado en .minecraft (PC)",
-            items, isVanillaLocal));
+    let renderedIds = ids;
+    if (type === 'custom') {
+        const { official, mine } = splitCustomProfiles(items);
+        renderedIds = [...Object.keys(official), ...Object.keys(mine)];
+        if (Object.keys(official).length > 0) {
+            fragment.appendChild(buildSection({
+                title: 'Instancias publicadas',
+                note: 'Las gestiona Lumineria',
+                items: official,
+                isVanillaLocal: false
+            }));
+        }
+        fragment.appendChild(buildSection({
+            title: 'Mis instancias',
+            items: mine,
+            isVanillaLocal: false,
+            emptyText: 'Crea tu primera instancia con «Nueva Instancia» y añade mods desde Modrinth.'
+        }));
+    } else if (ids.length > 0) {
+        fragment.appendChild(buildSection({
+            title: 'Detectado en .minecraft (PC)',
+            items,
+            isVanillaLocal
+        }));
     } else {
         const emptyMsg = document.createElement('p');
         emptyMsg.className = 'mods-empty-state';
-        emptyMsg.textContent = type === 'custom'
-            ? 'No hay instancias. ¡Crea una nueva o instala una oficial!'
-            : 'No se detectaron instancias en tu carpeta .minecraft.';
+        emptyMsg.textContent = 'No se detectaron instancias en tu carpeta .minecraft.';
         fragment.appendChild(emptyMsg);
     }
     profilesGrid.replaceChildren(fragment);
 
-    refreshAllCardStatuses(ids);
-    ids.forEach(id => applyCardProgressDOM(id));
+    refreshAllCardStatuses(renderedIds);
+    renderedIds.forEach(id => applyCardProgressDOM(id));
 }
 
-function buildSection(title, items, isVanillaLocal) {
-    const fragment = document.createDocumentFragment();
-    const header = document.createElement('h2');
-    header.className = 'section-title';
-    header.textContent = title;
-    fragment.appendChild(header);
+// Las instancias publicadas (is_official) las gestiona el estudio; el resto son
+// del jugador, salvo las copias locales de vanilla (is_local), que no van aquí.
+function splitCustomProfiles(items) {
+    const official = {};
+    const mine = {};
+    for (const [id, profile] of Object.entries(items)) {
+        if (profile?.is_official === true) official[id] = profile;
+        else if (profile?.is_local !== true) mine[id] = profile;
+    }
+    return { official, mine };
+}
+
+function buildSection({ title, note = null, items, isVanillaLocal, emptyText = null }) {
+    const section = document.createElement('section');
+    section.className = 'instance-section';
+
+    const header = document.createElement('div');
+    header.className = 'instance-section-header';
+    const h2 = document.createElement('h2');
+    h2.className = 'instance-section-title';
+    h2.textContent = title;
+    header.appendChild(h2);
+    if (note) header.appendChild(span('instance-section-note', note));
+    section.appendChild(header);
+
+    const ids = Object.keys(items);
+    if (ids.length === 0 && emptyText) {
+        section.appendChild(span('instance-section-empty', emptyText));
+        return section;
+    }
+
+    const grid = document.createElement('div');
+    grid.className = 'instance-grid';
 
     // Actualización por id: las tarjetas cuyo perfil no cambió se reutilizan
     // (conservan progreso y estado); solo se vuelven a renderizar las modificadas.
     const existing = new Map();
     profilesGrid.querySelectorAll('.profile-card').forEach(c => existing.set(c.dataset.profileId, c));
 
-    Object.keys(items).forEach(id => {
+    ids.forEach(id => {
         const sig = `${isVanillaLocal ? 'L' : 'C'}:${JSON.stringify(items[id])}`;
         const prev = existing.get(id);
-        fragment.appendChild(prev && prev._sig === sig ? prev : renderCard(id, items[id], isVanillaLocal, sig));
+        grid.appendChild(prev && prev._sig === sig ? prev : renderCard(id, items[id], isVanillaLocal, sig));
     });
-    return fragment;
+    section.appendChild(grid);
+    return section;
 }
 
 const DANGER_COLOR = '#f87171';
@@ -230,8 +276,9 @@ function buildActions(id, isVanillaLocal) {
     const playBtn = document.createElement('button');
     playBtn.className = 'play-btn-card';
     playBtn.id = `play-btn-${id}`;
-    playBtn.dataset.action = 'play';
+    // Si el juego ya está abierto (se lanzó desde otra pestaña), la tarjeta nace como «Detener».
     playBtn.textContent = 'Jugar';
+    paintPlayButton(playBtn, getInstanceState(id));
 
     const dropdownToggle = document.createElement('button');
     dropdownToggle.className = 'play-dropdown-toggle';
@@ -351,7 +398,7 @@ export function renderCard(id, profile, isVanillaLocal, sig) {
             return;
         }
         if (action === 'kill') {
-            invoke('kill_instance', { profileId: id });
+            invoke('kill_instance', { profileId: id }).catch(console.warn);
             return;
         }
         if (action === 'cancel-prep') {
@@ -448,7 +495,8 @@ export async function refreshCardStatus(id) {
                 dot.classList.add('installed');
                 dot.title = 'Instalado (Local)';
             }
-            if (playBtn && !isInstanceRunning(id)) {
+            if (playBtn && getInstanceState(id).phase === 'idle') {
+                playBtn.dataset.idleLabel = 'Jugar';
                 playBtn.innerText = 'Jugar';
             }
             return;
@@ -459,27 +507,18 @@ export async function refreshCardStatus(id) {
             dot.classList.toggle('installed', status.installed);
             dot.title = status.installed ? 'Instalado y listo' : 'No instalado';
         }
-        if (playBtn && !isInstanceRunning(id)) {
-            playBtn.innerText = status.installed ? 'Jugar' : 'Instalar';
+        if (playBtn) {
+            playBtn.dataset.idleLabel = status.installed ? 'Jugar' : 'Instalar';
+            if (getInstanceState(id).phase === 'idle') playBtn.innerText = playBtn.dataset.idleLabel;
         }
     } catch (e) {
         console.warn(`No se pudo comprobar el estado de ${id}:`, e);
     }
 }
 
-export function setCardPlayState(id, disabled) {
-    const playBtn = document.getElementById('play-btn-' + id);
-    if (playBtn) playBtn.disabled = disabled;
-}
-
+/** Atajo histórico: el progreso vive en el store de la instancia, aquí solo se pinta. */
 export function updateCardProgress(id, percent, label) {
-    if (percent <= 0) {
-        cardProgressState.delete(id);
-    } else {
-        cardProgressState.set(id, { percent, label });
-    }
-    document.dispatchEvent(new CustomEvent('lumineria:card-progress', { detail: { id, percent, label } }));
-    applyCardProgressDOM(id);
+    setProgress(id, percent, label);
 }
 
 function applyCardProgressDOM(id) {
@@ -488,22 +527,22 @@ function applyCardProgressDOM(id) {
     const labelEl = document.getElementById(`card-progress-label-${id}`);
     if (!container || !fill) return;
 
-    const state = cardProgressState.get(id);
-    if (!state) {
+    const { percent, label } = getInstanceState(id);
+    if (percent <= 0) {
         container.classList.add('hidden');
         fill.style.width = '0%';
         return;
     }
-
     container.classList.remove('hidden');
-    fill.style.width = `${state.percent}%`;
-    if (labelEl && state.label) labelEl.innerText = state.label;
+    fill.style.width = `${percent}%`;
+    if (labelEl && label) labelEl.innerText = label;
 
-    if (state.percent >= 100) {
-        setTimeout(() => {
-            container.classList.add('hidden');
-            cardProgressState.delete(id);
-        }, 1500);
+    // Al llegar a 100 se deja ver un instante y se oculta.
+    if (percent >= 100 && !hideTimers.has(id)) {
+        hideTimers.set(id, setTimeout(() => {
+            hideTimers.delete(id);
+            if (getInstanceState(id).percent >= 100) setProgress(id, 0, '');
+        }, 1500));
     }
 }
 
@@ -577,24 +616,3 @@ async function renderGpuInfo(dot, label) {
     }
 }
 
-export function setCardPreparing(id, isPreparing) {
-    const playBtn = document.getElementById(`play-btn-${id}`);
-    if (!playBtn) return;
-
-    if (isPreparing) {
-        playBtn.innerText = 'Cancelar';
-        playBtn.classList.add('btn-kill');
-        playBtn.dataset.action = 'cancel-prep';
-        playBtn.disabled = false;
-    } else if (isInstanceRunning(id)) {
-        playBtn.innerText = 'Detener';
-        playBtn.classList.add('btn-kill');
-        playBtn.dataset.action = 'kill';
-        playBtn.disabled = false;
-    } else {
-        playBtn.innerText = 'Jugar';
-        playBtn.classList.remove('btn-kill');
-        playBtn.dataset.action = 'play';
-        playBtn.disabled = false;
-    }
-}

@@ -1,21 +1,65 @@
-.play-stage { display: flex; flex-direction: column; align-items: center; justify-content: center; flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 0 max(16px, env(safe-area-inset-bottom)); }
+/* Sin justify-content:center: con contenido más alto que la ventana, el centrado
+   recortaría la parte superior y no sería alcanzable con scroll. */
+.play-stage { display: flex; flex-direction: column; align-items: center; flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 16px 0 max(16px, env(safe-area-inset-bottom)); }
+.play-stage > * { margin-top: auto; margin-bottom: auto; flex-shrink: 0; }
 .play-stage .hidden { display: none !important; }
 
 .play-empty { display: flex; flex-direction: column; align-items: center; gap: 16px; text-align: center; }
 .play-retry { display: inline-flex; align-items: center; gap: 8px; min-height: 48px; }
 
+/* La tarjeta crece con su contenido: nada de altura fija ni overflow:hidden
+   (con overflow oculto el flex la encogía y recortaba el mensaje). */
 .play-card {
-    display: flex; flex-direction: column; width: min(560px, 100%);
+    display: flex; flex-direction: column; flex: 0 0 auto; width: min(560px, 100%);
     background: var(--glass-bg); border: 1px solid var(--border-soft);
-    border-radius: var(--radius-lg); overflow: hidden;
+    border-radius: var(--radius-lg);
     box-shadow: 0 0 40px color-mix(in srgb, var(--brand-violet) 25%, transparent);
 }
-.play-cover { height: clamp(140px, 28vh, 240px); background: rgba(255, 255, 255, 0.04); }
+.play-cover {
+    height: clamp(140px, 28vh, 240px); overflow: hidden;
+    background: rgba(255, 255, 255, 0.04);
+    border-radius: calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px) 0 0;
+}
 .play-cover-img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .play-body { display: flex; flex-direction: column; gap: 12px; padding: 24px; }
 .play-body h2 { font-size: 1.6rem; letter-spacing: 1px; overflow-wrap: anywhere; }
 .play-state { color: var(--text); font-size: 1rem; }
 .play-server { color: var(--text-dim); font-size: 0.85rem; overflow-wrap: anywhere; }
+
+/* Mods del pack: plegable, cerrado por defecto. La lista tiene altura máxima con scroll
+   interno para no empujar el botón principal fuera de la tarjeta. */
+.play-mods { font-size: 0.9rem; }
+.play-mods-summary {
+    display: flex; align-items: center; min-height: 44px; cursor: pointer;
+    color: var(--text-dim); border-radius: var(--radius-sm);
+}
+.play-mods-summary:focus-visible { outline: 3px solid var(--secondary-glow); outline-offset: 3px; }
+.play-mods-list {
+    list-style: none; margin: 0; padding: 4px 8px 4px 0; max-height: 220px; overflow-y: auto;
+    display: flex; flex-direction: column; gap: 4px;
+}
+.play-mod { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 4px 0; }
+.play-mod-icon {
+    flex: 0 0 28px; width: 28px; height: 28px; border-radius: var(--radius-sm);
+    display: flex; align-items: center; justify-content: center; overflow: hidden;
+    background: rgba(255, 255, 255, 0.06); color: var(--text-dim);
+}
+.play-mod-icon img { width: 28px; height: 28px; object-fit: cover; display: block; }
+.play-mod-name {
+    flex: 1 1 auto; min-width: 0; color: var(--text);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.play-mod-tag {
+    flex: 0 0 auto; padding: 1px 6px; border-radius: 999px; font-size: 0.75rem;
+    color: var(--secondary-glow); border: 1px solid color-mix(in srgb, var(--secondary-glow) 50%, transparent);
+}
+.play-mod-link {
+    flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center;
+    width: 32px; height: 32px; padding: 0; border: 0; border-radius: var(--radius-sm);
+    background: transparent; color: var(--text-dim); cursor: pointer;
+}
+.play-mod-link:hover { color: var(--text); background: rgba(255, 255, 255, 0.08); }
+.play-mod-link:focus-visible { outline: 3px solid var(--secondary-glow); outline-offset: 2px; }
 
 .play-main-btn {
     display: flex; align-items: center; justify-content: center; gap: 12px;
@@ -28,8 +72,7 @@
 .play-progress { display: flex; flex-direction: column; gap: 6px; }
 .play-progress .card-progress-bar { height: 12px; }
 .play-progress .card-progress-label { font-size: 0.85rem; }
-.play-message { min-height: 1.2em; color: var(--text-dim); font-size: 0.9rem; }
-.play-message.error { color: var(--danger); }
+.play-message { min-height: 1.2em; color: var(--text-dim); font-size: 0.9rem; line-height: 1.4; overflow-wrap: anywhere; }.play-message.error { color: var(--danger); }
 
 @media (max-width: 600px) {
     .play-body { padding: 16px; }
@@ -37,4 +80,97 @@
 }
 @media (prefers-reduced-motion: reduce) {
     .play-card .card-progress-fill { transition: none; }
+}
+
+.play-refresh-btn { align-self: center; min-width: 140px; padding: 6px 14px; font-size: 0.85rem; gap: 6px; display: inline-flex; align-items: center; justify-content: center; }
+.play-refresh-btn:disabled { opacity: 0.7; cursor: default; }
+
+/* Espacio ya reservado: mods, progreso y mensaje ocupan su sitio aunque estén vacíos,
+   así la tarjeta no crece ni salta cuando llegan los datos. */
+.play-stage .play-mods.hidden { display: block !important; visibility: hidden; min-height: 44px; }
+.play-mods { min-height: 44px; }
+.play-mods-list { height: 160px; max-height: none; }
+.play-stage .play-progress.hidden { display: flex !important; visibility: hidden; }
+.play-message { min-height: 1.4em; }
+.play-state { min-height: 1.5em; }
+
+/* Pantallas bajas o estrechas: portada y márgenes más compactos para que todo quepa sin scroll. */
+@media (max-height: 760px) {
+    .play-cover { height: clamp(96px, 18vh, 150px); }
+    .play-body { padding: 16px 20px; gap: 8px; }
+    .play-body h2 { font-size: 1.35rem; }
+    .play-main-btn { min-height: 52px; font-size: 1.1rem; }
+}
+@media (max-width: 420px) {
+    .play-card { width: 100%; }
+    .play-refresh-btn { width: 100%; }
+}
+
+/* Ventanas de altura media (como 800 px): la tarjeta debe caber entera sobre la barra de abajo. */
+@media (max-height: 900px) {
+    .play-cover { height: clamp(90px, 17vh, 150px); }
+    .play-body { padding: 14px 20px; gap: 6px; }
+    .play-body h2 { font-size: 1.3rem; }
+    .play-main-btn { min-height: 52px; font-size: 1.1rem; }
+    .play-mods, .play-stage .play-mods.hidden { min-height: 36px; }
+    .play-mods-summary { min-height: 36px; }
+    .play-stage { padding-top: 6px; }
+}
+
+@media (max-height: 900px) {
+    #view-play h1 { font-size: clamp(1.6rem, 5vh, 2.4rem); margin-bottom: 2px; }
+    #view-play .hero p { font-size: 0.95rem; }
+}
+
+/* En «Jugar ahora» el título no debe repartirse el alto con la tarjeta: ocupa lo justo. */
+#view-play .hero { flex: 0 0 auto; }
+#view-play .play-stage { flex: 1 1 0; }
+
+/* ---- Sin barra de scroll: la tarjeta se adapta al alto disponible ----
+   La portada es la pieza elástica: se encoge o se estira y todo lo demás conserva su tamaño. */
+#view-play { min-height: 0; overflow: hidden; }
+#view-play .play-stage { overflow: hidden; padding: 8px 0 12px; min-height: 0; }
+#view-play .play-stage > .play-card { flex: 0 1 auto; min-height: 0; max-height: 100%; margin: auto; }
+#view-play .play-cover { position: relative; flex: 1 1 180px; height: auto; min-height: 56px; max-height: 260px; }
+#view-play .play-cover-img { position: absolute; inset: 0; width: 100%; height: 100%; }
+#view-play .play-body { flex: 0 0 auto; }
+/* Ventanas muy bajas: ahí sí se permite desplazarse en vez de recortar el botón. */
+@media (max-height: 520px) {
+    #view-play { overflow-y: auto; }
+    #view-play .play-stage { overflow: visible; }
+    #view-play .play-cover { flex-basis: 56px; }
+}
+
+/* Mods del pack: cuadrícula de dos columnas con icono grande, siempre a la vista. */
+#view-play .play-mods-list {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px;
+    height: auto; max-height: 210px; overflow-y: auto; padding: 2px 6px 2px 0;
+}
+#view-play .play-mod {
+    padding: 4px 6px; border-radius: var(--radius-sm); background: rgba(255, 255, 255, 0.04);
+}
+#view-play .play-mod-icon { flex-basis: 32px; width: 32px; height: 32px; }
+#view-play .play-mod-icon img { width: 32px; height: 32px; }
+@media (max-width: 480px) { #view-play .play-mods-list { grid-template-columns: 1fr; } }
+
+/* Secciones del pack y vista previa */
+.play-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.play-tab {
+    display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px;
+    border: 1px solid var(--border-soft); background: transparent; color: var(--text-dim); cursor: pointer; font-size: 0.82rem;
+}
+.play-tab.active { color: var(--text); border-color: var(--secondary-glow); background: color-mix(in srgb, var(--secondary-glow) 14%, transparent); }
+.play-tab:focus-visible { outline: 3px solid var(--secondary-glow); outline-offset: 2px; }
+#view-play .play-mods-list { max-height: 120px; }
+.play-mod.selectable { cursor: pointer; }
+.play-mod.selected { outline: 1px solid var(--secondary-glow); }
+.play-preview { margin-top: 8px; padding: 10px; border-radius: var(--radius-sm); background: rgba(255, 255, 255, 0.05); border: 1px solid var(--border-soft); }
+.play-preview.hidden { display: none; }
+.play-preview-head { display: flex; align-items: center; gap: 10px; }
+.play-preview-title { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
+.play-preview-title small { color: var(--text-dim); overflow-wrap: anywhere; }
+.play-preview-open { padding: 4px 12px; font-size: 0.8rem; }
+.play-preview-text {
+    margin: 8px 0 0; max-height: 110px; overflow: auto; padding: 8px; border-radius: var(--radius-sm);
+    background: rgba(0, 0, 0, 0.35); color: var(--text); font: 0.75rem/1.4 'Consolas', monospace; white-space: pre-wrap; overflow-wrap: anywhere;
 }

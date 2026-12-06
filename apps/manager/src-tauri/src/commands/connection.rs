@@ -22,6 +22,9 @@ pub struct PublishConfig {
     pub acme_domain: Option<String>,
     #[serde(default)]
     pub acme_email: Option<String>,
+    /// `usuario/repositorio` de GitHub Pages. El token nunca se guarda aquí: vive en el agente.
+    #[serde(default)]
+    pub github_repo: Option<String>,
 }
 
 impl Default for PublishConfig {
@@ -33,6 +36,7 @@ impl Default for PublishConfig {
             public_bind: None,
             acme_domain: None,
             acme_email: None,
+            github_repo: None,
         }
     }
 }
@@ -61,6 +65,11 @@ fn non_empty(value: Option<String>) -> Option<String> {
 /// Valida los ajustes de la web pública del agente local antes de guardarlos;
 /// el agente los recibe como flags al arrancar.
 fn validate_local_web(cfg: &PublishConfig) -> Result<(), ManagerError> {
+    if cfg.github_repo.is_some() && cfg.ssh_host.is_some() {
+        return Err(ManagerError::InvalidInput(
+            "Elige un solo destino: GitHub Pages o un VPS por SSH (deja el host SSH vacío).".into(),
+        ));
+    }
     if let Some(bind) = &cfg.public_bind {
         bind.parse::<std::net::SocketAddr>().map_err(|_| {
             ManagerError::InvalidInput(format!(
@@ -92,6 +101,9 @@ fn validate_local_web(cfg: &PublishConfig) -> Result<(), ManagerError> {
     Ok(())
 }
 
+// Tauri entrega cada campo como argumento propio; agruparlos en un struct cambiaría
+// el contrato `invoke` con el frontend sin aportar nada.
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn save_publish_config(
     app: AppHandle,
@@ -101,6 +113,7 @@ pub async fn save_publish_config(
     public_bind: Option<String>,
     acme_domain: Option<String>,
     acme_email: Option<String>,
+    github_repo: Option<String>,
 ) -> Result<(), ManagerError> {
     let path = publish_config_path(&app)?;
     let cfg = PublishConfig {
@@ -110,6 +123,7 @@ pub async fn save_publish_config(
         public_bind: non_empty(public_bind),
         acme_domain: non_empty(acme_domain),
         acme_email: non_empty(acme_email),
+        github_repo: non_empty(github_repo),
     };
     validate_local_web(&cfg)?;
     let json = serde_json::to_string_pretty(&cfg)?;
@@ -235,6 +249,7 @@ pub async fn start_local_agent(
         args.push(host.clone());
     }
     let optional_flags = [
+        ("--github-repo", &publish_cfg.github_repo),
         ("--public-bind", &publish_cfg.public_bind),
         ("--acme-domain", &publish_cfg.acme_domain),
         ("--acme-email", &publish_cfg.acme_email),

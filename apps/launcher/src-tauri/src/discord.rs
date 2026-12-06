@@ -121,5 +121,8 @@ fn apply(client: &mut Option<DiscordIpcClient>, cmd: DiscordCommand) {
 }
 
 pub fn now_ts() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64
 }

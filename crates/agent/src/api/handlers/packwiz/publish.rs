@@ -111,6 +111,12 @@ impl PublishJob {
         target: &Arc<RwLock<PublishTarget>>,
     ) -> Result<(), String> {
         self.log(format!("> Iniciando publicación de '{}'...", self.pack_key));
+        if is_local_only(&self.domain) {
+            self.log(format!(
+                "⚠️ La URL pública es '{}': solo funciona en esta máquina y los jugadores no podrán descargar el pack. Configúrala en Publicación.",
+                self.domain
+            ));
+        }
         self.init_pack().await?;
         self.refresh_own_jars().await?;
         self.refresh_pack().await?;
@@ -295,6 +301,35 @@ impl PublishJob {
     }
 }
 
+/// ¿La URL solo se puede abrir desde esta máquina o red local?
+fn is_local_only(domain: &str) -> bool {
+    let host = domain
+        .split("://")
+        .nth(1)
+        .unwrap_or(domain)
+        .split('/')
+        .next()
+        .unwrap_or_default();
+    let host = host.split(':').next().unwrap_or(host);
+    host == "localhost"
+        || host.parse::<std::net::IpAddr>().is_ok_and(|ip| match ip {
+            std::net::IpAddr::V4(v4) => v4.is_loopback() || v4.is_private(),
+            std::net::IpAddr::V6(v6) => v6.is_loopback(),
+        })
+}
+
+/// URL pública que verán los jugadores. Con destino GitHub, si la guardada no es una URL
+/// `https` (p. ej. el `http://localhost` por defecto), se usa la de GitHub Pages: si no,
+/// el catálogo publicaría enlaces que solo funcionan en esta máquina.
+fn public_domain(configured: String, target: &PublishTarget) -> String {
+    match target {
+        PublishTarget::Github { repo, .. } if !configured.starts_with("https://") => {
+            crate::github::pages_url(repo)
+        }
+        _ => configured,
+    }
+}
+
 pub(crate) async fn publish(
     state: &AppState,
     tx: &mpsc::UnboundedSender<ServerEvent>,
@@ -314,7 +349,7 @@ pub(crate) async fn publish(
         pack_dir: dest_dir.join("packwiz"),
         database_dir: state.root.join("lumineria_database"),
         dest_dir,
-        domain: state.domain.read().await.clone(),
+        domain: public_domain(state.domain.read().await.clone(), &*target.read().await),
         featured,
         server,
         tx: tx.clone(),
@@ -397,4 +432,44 @@ async fn existing_image_filename(images_dir: &std::path::Path, pack_key: &str) -
         }
     }
     None
+}
+
+#[cfg(test)]
+mod public_domain_tests {
+    use super::*;
+    use crate::github::Secret;
+
+    fn github() -> PublishTarget {
+        PublishTarget::Github {
+            repo: "Duk3lo/lumineria-packs".into(),
+            token: Secret("t".into()),
+            base_path: "/b".into(),
+            web_root: "/w".into(),
+        }
+    }
+
+    #[test]
+    fn con_github_el_localhost_se_cambia_por_la_url_de_pages() {
+        assert_eq!(
+            public_domain("http://localhost".into(), &github()),
+            "https://duk3lo.github.io/lumineria-packs"
+        );
+    }
+
+    #[test]
+    fn detecta_urls_que_solo_funcionan_en_local() {
+        assert!(is_local_only("http://localhost"));
+        assert!(is_local_only("http://localhost:8080/x"));
+        assert!(is_local_only("http://192.168.1.5"));
+        assert!(!is_local_only("https://duk3lo.github.io/lumineria-packs"));
+        assert!(!is_local_only("http://158.247.125.204"));
+    }
+
+    #[test]
+    fn una_url_https_propia_se_respeta() {
+        assert_eq!(
+            public_domain("https://packs.example.org".into(), &github()),
+            "https://packs.example.org"
+        );
+    }
 }

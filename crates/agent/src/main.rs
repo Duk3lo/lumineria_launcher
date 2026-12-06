@@ -2,6 +2,7 @@ mod api;
 mod backups;
 mod docker;
 mod error;
+mod github;
 mod installer;
 mod jar_check;
 mod own_mods;
@@ -68,6 +69,10 @@ enum Command {
         bind: String,
         #[arg(long)]
         vps_ssh_host: Option<String>,
+        /// Publicar en GitHub Pages (`usuario/repositorio`) en vez de un VPS. El token
+        /// se lee de `<root>/.github_token`.
+        #[arg(long, conflicts_with = "vps_ssh_host", value_parser = parse_github_repo)]
+        github_repo: Option<String>,
         #[arg(long, default_value = "~/lumineria")]
         vps_remote_base: String,
         /// URL pública base con la que los jugadores descargan los packs
@@ -99,6 +104,12 @@ enum Command {
         #[arg(long, requires = "acme_domain")]
         acme_staging: bool,
     },
+}
+
+fn parse_github_repo(raw: &str) -> Result<String, String> {
+    let repo = raw.trim();
+    github::validate_repo(repo)?;
+    Ok(repo.to_string())
 }
 
 fn parse_domain(raw: &str) -> Result<String, String> {
@@ -171,6 +182,7 @@ async fn main() -> anyhow::Result<()> {
             root,
             bind,
             vps_ssh_host,
+            github_repo,
             vps_remote_base,
             domain,
             token,
@@ -182,6 +194,7 @@ async fn main() -> anyhow::Result<()> {
             acme_staging,
         } => {
             let root = root.canonicalize()?;
+            installer::installer::init_cache(root.join(".cache"));
             let web_root = match web_root {
                 Some(path) => std::path::absolute(path)?,
                 None => root.join("public"),
@@ -219,7 +232,23 @@ async fn main() -> anyhow::Result<()> {
                 }
             };
             tracing::warn!("   Conectá con: ws://host:puerto/ws (cabecera 'Authorization: Bearer <token>' o ?token=<token>)");
+            let github_target = github_repo.and_then(|repo| {
+                let Some(token) = github::load_token(&root) else {
+                    tracing::warn!(
+                        "Falta el token de GitHub en {}: se publica solo en local",
+                        github::token_path(&root).display()
+                    );
+                    return None;
+                };
+                Some(publisher::PublishTarget::Github {
+                    repo,
+                    token,
+                    base_path: expand_tilde(&vps_remote_base),
+                    web_root: web_root.clone(),
+                })
+            });
             let publish_target = match vps_ssh_host {
+                _ if github_target.is_some() => github_target.expect("comprobado arriba"),
                 Some(host) => {
                     let web_root = "/var/www/html";
                     publisher::validate_ssh_target(&host, &vps_remote_base, web_root)

@@ -1,7 +1,7 @@
-use serde::{Deserialize, Serialize};
 use crate::error::LauncherError;
-use std::path::PathBuf;
+use serde::{Deserialize, Serialize};
 use std::env;
+use std::path::PathBuf;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -24,8 +24,7 @@ impl Default for LauncherSettings {
                 .ok()
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(4096),
-            java_args_extra: env::var("LUMINERIA_JAVA_ARGS_EXTRA")
-                .unwrap_or_default(),
+            java_args_extra: env::var("LUMINERIA_JAVA_ARGS_EXTRA").unwrap_or_default(),
             force_shaders: false,
         }
     }
@@ -46,7 +45,10 @@ pub async fn load_settings(base_dir: String) -> Result<LauncherSettings, Launche
 }
 
 #[tauri::command]
-pub async fn save_settings(base_dir: String, settings: LauncherSettings) -> Result<(), LauncherError> {
+pub async fn save_settings(
+    base_dir: String,
+    settings: LauncherSettings,
+) -> Result<(), LauncherError> {
     let path = settings_path(&base_dir);
     if let Some(parent) = path.parent() {
         tokio::fs::create_dir_all(parent).await?;

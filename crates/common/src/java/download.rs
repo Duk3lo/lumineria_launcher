@@ -150,8 +150,14 @@ mod tests {
 
     #[test]
     fn parses_old_and_new_version_strings() {
-        assert_eq!(parse_java_version("openjdk version \"1.8.0_402\" 2024"), Some(8));
-        assert_eq!(parse_java_version("openjdk version \"21.0.2\" 2024"), Some(21));
+        assert_eq!(
+            parse_java_version("openjdk version \"1.8.0_402\" 2024"),
+            Some(8)
+        );
+        assert_eq!(
+            parse_java_version("openjdk version \"21.0.2\" 2024"),
+            Some(21)
+        );
         assert_eq!(parse_java_version("openjdk version \"25\" 2025"), Some(25));
         assert_eq!(parse_java_version("sin comillas"), None);
         assert_eq!(parse_java_version(""), None);

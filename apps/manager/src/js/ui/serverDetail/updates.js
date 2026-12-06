@@ -5,9 +5,8 @@ import { toastWarning, toastError } from '../toast.js';
 import { withGuard } from '../guard.js';
 import { updateStatus } from '../status.js';
 import { appendUpdateLog } from './logs.js';
-import { STATE } from '../../core/state.js';
+import { current } from '../../core/appState.js';
 
-const current = STATE.current;
 
 // Busca la última versión del motor. Devuelve `{ loaderVersion }`, o null si
 // hay que abortar (ya se avisó al usuario).
@@ -17,16 +16,16 @@ async function findLatestLoader() {
     try {
         const loaderVersion = await getLatestLoaderVersion(current.type, current.mcVersion);
         if (['fabric', 'forge', 'neoforge'].includes(current.type) && !loaderVersion) {
-            appendUpdateLog(`❌ No encontré una versión de ${current.type} disponible para MC ${current.mcVersion}.`);
+            appendUpdateLog(`No encontré una versión de ${current.type} disponible para MC ${current.mcVersion}.`);
             toastWarning(`No encontré una versión de ${current.type} disponible para MC ${current.mcVersion}.`);
             return null;
         }
         if (loaderVersion) {
-            appendUpdateLog(`✔ Última versión encontrada: ${loaderVersion}`);
+            appendUpdateLog(`Última versión encontrada: ${loaderVersion}`);
         }
         return { loaderVersion };
     } catch (e) {
-        appendUpdateLog(`❌ Error buscando la última versión del motor: ${e}`);
+        appendUpdateLog(`Error buscando la última versión del motor: ${e}`);
         toastError(e, "No se pudo buscar la última versión del motor");
         return null;
     }
@@ -46,7 +45,7 @@ export function initUpdatesTab() {
             if (!found) return;
 
             await updateAllServer(current.id, found.loaderVersion, false, true);
-        }, '⏳ Actualizando...');
+        }, 'Actualizando...');
     }
 
     const btnRepairEngine = document.getElementById('btn-repair-engine');
@@ -64,13 +63,13 @@ export function initUpdatesTab() {
                 try {
                     loaderVersion = await getLatestLoaderVersion(current.type, current.mcVersion);
                 } catch (e) {
-                    appendUpdateLog(`❌ Error buscando la versión del cargador: ${e}`);
+                    appendUpdateLog(`Error buscando la versión del cargador: ${e}`);
                     return void toastError(e, "No se pudo buscar la versión del cargador");
                 }
             }
 
-            await updateAllServer(current.id, loaderVersion, false, true, true); // 👈 force=true
-        }, '⏳ Reparando...');
+            await updateAllServer(current.id, loaderVersion, false, true, true); // force=true
+        }, 'Reparando...');
     }
 
     const btnUpdateMods = document.getElementById('btn-update-mods');
@@ -82,7 +81,7 @@ export function initUpdatesTab() {
             );
             if (!ok) return;
             await updateAllServer(current.id, null, true, false);
-        }, '⏳ Actualizando...');
+        }, 'Actualizando...');
     }
 
     const btnUpdateAll = document.getElementById('btn-update-all');
@@ -98,7 +97,7 @@ export function initUpdatesTab() {
             if (!found) return;
 
             await updateAllServer(current.id, found.loaderVersion, true, true);
-        }, '⏳ Actualizando...');
+        }, 'Actualizando...');
     }
 
     const btnClearUpdateConsole = document.getElementById('btn-clear-update-console');

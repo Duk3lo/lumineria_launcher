@@ -22,6 +22,7 @@ check: sidecar
     cargo clippy --workspace --all-targets --all-features -- -D warnings
     cargo nextest run --workspace || cargo test --workspace
     find apps -path '*/src/js/*.js' -exec node --check {} \;
+    node --test apps/launcher/tests/ apps/manager/tests/
     cargo audit
 
 # Busca código copiado y pegado en Rust y JS

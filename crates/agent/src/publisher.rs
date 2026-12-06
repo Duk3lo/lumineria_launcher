@@ -1,4 +1,5 @@
 use crate::error::AgentError;
+use crate::github::{self, Secret};
 use crate::validation::{validate_remote_path, validate_ssh_host};
 use anyhow::{bail, Context, Result};
 use std::path::{Path, PathBuf};
@@ -15,6 +16,15 @@ pub enum PublishTarget {
     },
     /// El agente YA corre en el mismo servidor que sirve la web: todo es copia de archivos local, sin sudo ni scripts externos.
     LocalFs {
+        base_path: PathBuf,
+        web_root: PathBuf,
+    },
+    /// Igual que `LocalFs` (deja el sitio en `web_root`) y además lo sube a GitHub Pages,
+    /// sin VPS ni puertos abiertos.
+    Github {
+        /// `usuario/repositorio`.
+        repo: String,
+        token: Secret,
         base_path: PathBuf,
         web_root: PathBuf,
     },
@@ -85,6 +95,11 @@ pub async fn publish_packwiz(
         PublishTarget::LocalFs {
             base_path,
             web_root,
+        }
+        | PublishTarget::Github {
+            base_path,
+            web_root,
+            ..
         } => {
             tracing::info!("Publicando '{pack_key}' localmente (sin sudo, sin script externo)");
 
@@ -119,6 +134,10 @@ pub async fn publish_packwiz(
             copy_dir_recursive(&pack_dest, &pack_web_dest).await?;
 
             set_permissions_recursive(web_root, 0o755).await.ok();
+
+            if let PublishTarget::Github { repo, token, .. } = target {
+                push_to_github(repo, token, web_root, &format!("Publicar {pack_key}")).await?;
+            }
         }
     }
     Ok(())
@@ -155,6 +174,11 @@ pub async fn unpublish_packwiz(
         PublishTarget::LocalFs {
             base_path,
             web_root,
+        }
+        | PublishTarget::Github {
+            base_path,
+            web_root,
+            ..
         } => {
             tracing::info!("Despublicando '{pack_key}' localmente");
             let db_dest = base_path.join("lumineria_database");
@@ -179,8 +203,31 @@ pub async fn unpublish_packwiz(
                     .await
                     .context("no pude borrar el pack del web root")?;
             }
+
+            if let PublishTarget::Github { repo, token, .. } = target {
+                push_to_github(repo, token, web_root, &format!("Quitar {pack_key}")).await?;
+            }
         }
     }
+    Ok(())
+}
+
+/// Sube el sitio local a GitHub Pages y deja constancia en el log del agente.
+async fn push_to_github(repo: &str, token: &Secret, web_root: &Path, message: &str) -> Result<()> {
+    let report = github::sync_dir(repo, token, web_root, message)
+        .await
+        .context("no pude publicar en GitHub")?;
+    tracing::info!(
+        "GitHub {repo}: {} subidos, {} borrados, {} sin cambios{}",
+        report.uploaded,
+        report.deleted,
+        report.unchanged,
+        if report.committed {
+            ""
+        } else {
+            " (nada que commitear)"
+        }
+    );
     Ok(())
 }
 

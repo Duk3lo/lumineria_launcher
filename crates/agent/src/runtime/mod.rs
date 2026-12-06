@@ -99,6 +99,8 @@ pub(crate) trait ServerRuntime {
     async fn prepare(&self, spec: &ServerSpec<'_>) -> Result<(), RuntimeError>;
     async fn start(&self, id: &str) -> Result<(), RuntimeError>;
     async fn stop(&self, id: &str) -> Result<(), RuntimeError>;
+    /// Parada forzosa sin cierre ordenado.
+    async fn kill(&self, id: &str) -> Result<(), RuntimeError>;
     async fn restart(&self, id: &str) -> Result<(), RuntimeError>;
     async fn status(&self, id: &str) -> ServerStatus;
     /// Envía las últimas `tail` líneas y sigue la salida mientras el servidor corra.
@@ -138,6 +140,12 @@ impl ServerRuntime for Runtime {
         match self {
             Self::Container(r) => r.stop(id).await,
             Self::Process(r) => r.stop(id).await,
+        }
+    }
+    async fn kill(&self, id: &str) -> Result<(), RuntimeError> {
+        match self {
+            Self::Container(r) => r.kill(id).await,
+            Self::Process(r) => r.kill(id).await,
         }
     }
     async fn restart(&self, id: &str) -> Result<(), RuntimeError> {
@@ -300,6 +308,10 @@ pub(crate) async fn start(id: &str) -> Result<(), RuntimeError> {
 
 pub(crate) async fn stop(id: &str) -> Result<(), RuntimeError> {
     for_server(id).await?.stop(id).await
+}
+
+pub(crate) async fn kill(id: &str) -> Result<(), RuntimeError> {
+    for_server(id).await?.kill(id).await
 }
 
 pub(crate) async fn restart(id: &str) -> Result<(), RuntimeError> {

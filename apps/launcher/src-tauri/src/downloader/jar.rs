@@ -36,8 +36,14 @@ pub async fn execute_jar(
     let mut child = command
         .spawn()
         .map_err(|e| format!("Fallo al ejecutar Java: {}", e))?;
-    let stdout_reader = child.stdout.take().ok_or("No se pudo capturar stdout del proceso")?;
-    let stderr_reader = child.stderr.take().ok_or("No se pudo capturar stderr del proceso")?;
+    let stdout_reader = child
+        .stdout
+        .take()
+        .ok_or("No se pudo capturar stdout del proceso")?;
+    let stderr_reader = child
+        .stderr
+        .take()
+        .ok_or("No se pudo capturar stderr del proceso")?;
 
     let window_out = window.clone();
     let out_task = tokio::spawn(async move {
@@ -105,7 +111,10 @@ fn ensure_launcher_java(window: &tauri::Window, java_path: &str) -> Result<PathB
 }
 
 #[tauri::command]
-pub async fn check_version_installed(instance_dir: String, version_id: String) -> Result<bool, String> {
+pub async fn check_version_installed(
+    instance_dir: String,
+    version_id: String,
+) -> Result<bool, String> {
     let json_path = PathBuf::from(instance_dir)
         .join("versions")
         .join(&version_id)

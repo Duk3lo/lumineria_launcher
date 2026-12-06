@@ -18,5 +18,8 @@ pub fn get_instance_status(instance_dir: String) -> InstanceStatus {
                 .count() as u32
         })
         .unwrap_or(0);
-    InstanceStatus { installed, mods_count }
+    InstanceStatus {
+        installed,
+        mods_count,
+    }
 }

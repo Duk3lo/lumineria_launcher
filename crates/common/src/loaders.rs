@@ -33,7 +33,10 @@ pub fn compare_versions(a: &str, b: &str) -> Ordering {
             Some((n, s)) => (n, Some(s)),
             None => (v, None),
         };
-        (numbers.split('.').map(|p| p.parse().unwrap_or(0)).collect(), suffix)
+        (
+            numbers.split('.').map(|p| p.parse().unwrap_or(0)).collect(),
+            suffix,
+        )
     }
     let (na, sa) = split(a);
     let (nb, sb) = split(b);
@@ -119,7 +122,13 @@ mod tests {
     #[test]
     fn sorts_numerically_beta_below_final() {
         let mut v: Vec<String> = [
-            "21.1.9", "21.1.10", "21.1.100", "20.4.237", "21.0.0-beta", "21.0.0", "26.1.2.73",
+            "21.1.9",
+            "21.1.10",
+            "21.1.100",
+            "20.4.237",
+            "21.0.0-beta",
+            "21.0.0",
+            "26.1.2.73",
         ]
         .iter()
         .map(|s| s.to_string())
@@ -127,7 +136,15 @@ mod tests {
         sort_oldest_first(&mut v);
         assert_eq!(
             v,
-            ["20.4.237", "21.0.0-beta", "21.0.0", "21.1.9", "21.1.10", "21.1.100", "26.1.2.73"]
+            [
+                "20.4.237",
+                "21.0.0-beta",
+                "21.0.0",
+                "21.1.9",
+                "21.1.10",
+                "21.1.100",
+                "26.1.2.73"
+            ]
         );
     }
 

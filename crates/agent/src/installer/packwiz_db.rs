@@ -35,7 +35,9 @@ pub fn is_client_loader(name: &str) -> bool {
 
 /// Entrada actual de `key` en modpacks.json, si existe.
 pub async fn read_entry(database_dir: &Path, key: &str) -> Option<ModpackEntry> {
-    let data = fs::read_to_string(database_dir.join("modpacks.json")).await.ok()?;
+    let data = fs::read_to_string(database_dir.join("modpacks.json"))
+        .await
+        .ok()?;
     let mut map: HashMap<String, ModpackEntry> = serde_json::from_str(&data).ok()?;
     map.remove(key)
 }
@@ -100,8 +102,8 @@ pub async fn remove_entry(database_dir: &Path, key: &str) -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::{is_client_loader, resolve_publish_fields, ModpackEntry};
-    use protocol::PackServerUpdate;
     use lumineria_common::catalog::PackServer;
+    use protocol::PackServerUpdate;
 
     const BASE: &str = r#""title":"T","mc_version":"1.21.1","version_id":"neoforge-21.1.1","java_version":21,"loader_name":"NeoForge","loader_url":"u","packwiz_url":"p","image":"i""#;
 
@@ -139,10 +141,17 @@ mod tests {
 
     #[test]
     fn set_cambia_el_servidor_y_sin_previa_no_hay_nada() {
-        let nuevo = PackServer { address: "otro.net".into(), port: 1234 };
-        let (_, s) = resolve_publish_fields(Some(&previa()), None, &PackServerUpdate::Set(nuevo.clone()));
+        let nuevo = PackServer {
+            address: "otro.net".into(),
+            port: 1234,
+        };
+        let (_, s) =
+            resolve_publish_fields(Some(&previa()), None, &PackServerUpdate::Set(nuevo.clone()));
         assert_eq!(s, Some(nuevo));
-        assert_eq!(resolve_publish_fields(None, None, &PackServerUpdate::Keep), (false, None));
+        assert_eq!(
+            resolve_publish_fields(None, None, &PackServerUpdate::Keep),
+            (false, None)
+        );
     }
 
     #[test]
@@ -154,7 +163,10 @@ mod tests {
         assert!(e.featured);
         assert_eq!(
             e.server,
-            Some(PackServer { address: "mc.lumineria.org".into(), port: 25570 })
+            Some(PackServer {
+                address: "mc.lumineria.org".into(),
+                port: 25570
+            })
         );
     }
 
