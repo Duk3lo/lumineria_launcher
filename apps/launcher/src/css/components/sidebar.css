@@ -1,19 +1,125 @@
+/* ---------- Cabecera superior ---------- */
+.app-header {
+    flex-shrink: 0;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: calc(12px + env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) 12px max(20px, env(safe-area-inset-left));
+    background: var(--glass-bg);
+    border-bottom: 1px solid var(--border-soft);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+}
+
 .logo {
-    font-size: 28px; font-weight: 900; letter-spacing: 4px; color: var(--text);
-    text-shadow: 0 0 15px var(--primary-glow); margin-bottom: 50px; text-align: center;
+    font-size: 22px; font-weight: 900; letter-spacing: 4px; color: var(--text);
+    text-shadow: 0 0 15px var(--primary-glow); white-space: nowrap;
 }
 
-.game-list { list-style: none; }
+.app-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+/* Prefijo .app-header: buttons.css se carga después y define .primary-btn con el mismo peso. */
+.app-header .app-new-btn {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 10px 14px; font-size: 0.85rem; white-space: nowrap;
+}
+
+.app-header .account-row { min-width: 0; max-width: 240px; }
+.app-header .account-btn { width: auto; padding: 8px 12px; }
+.app-icon-btn { flex-shrink: 0; }
+
+/* Texto que en pantallas estrechas se oculta visualmente pero sigue siendo
+   nombre accesible del botón. */
+@media (max-width: 640px) {
+    .btn-label {
+        position: absolute; width: 1px; height: 1px; overflow: hidden;
+        clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
+    }
+    .app-header { padding-top: calc(8px + env(safe-area-inset-top)); }
+    .logo { font-size: 18px; letter-spacing: 3px; }
+    .app-header .account-row { max-width: none; flex: 1; }
+}
+
+/* ---------- Barra inferior de destinos ---------- */
+.app-nav {
+    flex-shrink: 0;
+    z-index: 10;
+    background: var(--glass-bg);
+    border-top: 1px solid var(--border-soft);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    padding: 6px max(12px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+}
+
+.game-list {
+    list-style: none;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+    max-width: 720px;
+    margin: 0 auto;
+}
+
+/* Sobrescribe los estilos de reset.css para .game-list li. */
 .game-list li {
-    padding: 15px; margin-bottom: 15px; border-radius: var(--radius-sm); cursor: pointer;
-    transition: 0.3s cubic-bezier(0.4, 0, 0.2, 1); border: 1px solid transparent; color: rgba(255, 255, 255, 0.6);
-}
-.game-list li:hover { background: rgba(255, 255, 255, 0.05); color: white; }
-.game-list li.active {
-    background: linear-gradient(45deg, rgba(192, 132, 252, 0.3), rgba(56, 189, 248, 0.3));
-    border: 1px solid var(--primary-glow); color: white; box-shadow: 0 0 20px rgba(192, 132, 252, 0.2);
+    display: block;
+    margin: 0; padding: 0;
+    border: none; border-radius: 0;
+    background: none; box-shadow: none;
+    color: inherit; cursor: default;
 }
 
+/* Prefijo .game-list: reset.css fija display/gap con selectores más específicos. */
+.game-list .nav-item {
+    position: relative;
+    width: 100%;
+    min-height: 56px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    padding: 8px 4px;
+    background: none;
+    border: none;
+    border-radius: var(--radius-sm);
+    color: var(--text-dim);
+    font: inherit;
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.3px;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: color 0.2s ease, background 0.2s ease;
+}
+
+.game-list .nav-item .icon { width: 22px; height: 22px; }
+.game-list .nav-item span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.game-list .nav-item:hover { color: var(--text); background: var(--border-soft); }
+
+/* Activo: etiqueta y icono en acento, más una barra superior con degradado. */
+.game-list .nav-item[aria-current="page"] { color: var(--text); }
+.game-list .nav-item[aria-current="page"] .icon { color: var(--primary-glow); }
+.game-list .nav-item[aria-current="page"]::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 25%;
+    right: 25%;
+    height: 3px;
+    border-radius: 0 0 3px 3px;
+    background: linear-gradient(90deg, var(--primary-glow), var(--secondary-glow));
+    box-shadow: 0 0 12px var(--primary-glow);
+}
+
+/* ---------- Cuenta y consola (cabecera) ---------- */
 .account-btn {
     width: 100%; display: flex; align-items: center; gap: 10px;
     background: rgba(255, 255, 255, 0.04); border: 1px solid var(--border-soft);
@@ -57,5 +163,5 @@
 
 .account-sublabel {
     font-size: 0.7rem;
-    color: var(--text-dim, #999);
+    color: var(--text-dim);
 }

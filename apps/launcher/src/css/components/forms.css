@@ -5,7 +5,7 @@
     background: rgba(255,255,255,0.05); border: 1px solid var(--border-soft); border-radius: var(--radius-sm);
     padding: 10px 12px; color: var(--text); font-size: 0.95rem;
 }
-.settings-panel input:focus { outline: none; border-color: var(--primary-glow); box-shadow: 0 0 0 3px rgba(192,132,252,0.15); }
+.settings-panel input:focus { outline: none; border-color: var(--primary-glow); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-glow) 15%, transparent); }
 
 /* Versiones de Minecraft sin build disponible para el cargador elegido */
 #new-instance-version option:disabled {
@@ -31,15 +31,15 @@ select {
     transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-select:hover { border-color: rgba(192, 132, 252, 0.4); }
+select:hover { border-color: color-mix(in srgb, var(--primary-glow) 40%, transparent); }
 select:focus {
     outline: none;
     border-color: var(--primary-glow);
-    box-shadow: 0 0 0 3px rgba(192, 132, 252, 0.15);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-glow) 15%, transparent);
 }
 
 select option {
-    background-color: #14101f;
+    background-color: var(--surface-brand);
     color: var(--text);
 }
 select option:disabled {

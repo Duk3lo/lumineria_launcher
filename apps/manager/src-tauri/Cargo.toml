@@ -23,7 +23,8 @@ tauri-plugin-dialog = "2"
 tauri = { version = "2", features = [] }
 serde = { workspace = true }
 serde_json = { workspace = true }
-tokio = { workspace = true, features = ["sync", "rt", "macros"] }
+tokio = { workspace = true, features = ["sync", "rt", "macros", "fs"] }
+base64 = { workspace = true }
 lumineria-common = { workspace = true }
 protocol = { path = "../../../crates/protocol" }
 
@@ -34,3 +35,7 @@ thiserror = { workspace = true }
 
 reqwest = { workspace = true }
 rand = "0.8"
+keyring = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

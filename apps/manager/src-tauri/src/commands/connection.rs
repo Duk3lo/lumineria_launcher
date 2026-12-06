@@ -1,4 +1,5 @@
 use crate::core::agent_client;
+use crate::core::last_connection::{self, RestoredConnection, SystemKeyring};
 use crate::core::state::AppState;
 use crate::error::ManagerError;
 use serde::{Deserialize, Serialize};
@@ -7,12 +8,6 @@ use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_shell::ShellExt;
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct LastConnection {
-    pub mode: String,
-    pub folder: Option<String>,
-    pub url: Option<String>,
-}
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PublishConfig {
     pub ssh_host: Option<String>,
@@ -128,32 +123,43 @@ fn last_connection_path(app: &AppHandle) -> Result<std::path::PathBuf, ManagerEr
 }
 
 #[tauri::command]
-pub async fn load_last_connection(app: AppHandle) -> Result<Option<LastConnection>, ManagerError> {
+pub async fn load_last_connection(
+    app: AppHandle,
+) -> Result<Option<RestoredConnection>, ManagerError> {
     let path = last_connection_path(&app)?;
-    if !path.exists() {
-        return Ok(None);
-    }
-    let data = std::fs::read_to_string(&path)?;
-    Ok(Some(serde_json::from_str(&data)?))
+    // El llavero bloquea (puede pedir desbloqueo): fuera del hilo async.
+    tauri::async_runtime::spawn_blocking(move || last_connection::load(&path, &SystemKeyring))
+        .await?
 }
 
+/// Devuelve `false` si la URL tenía token y no se pudo guardar en el llavero.
 #[tauri::command]
 pub async fn save_last_connection(
     app: AppHandle,
     mode: String,
     folder: Option<String>,
     url: Option<String>,
-) -> Result<(), ManagerError> {
+) -> Result<bool, ManagerError> {
     let path = last_connection_path(&app)?;
-    let record = LastConnection { mode, folder, url };
-    let json = serde_json::to_string_pretty(&record)?;
-    Ok(std::fs::write(&path, json)?)
+    tauri::async_runtime::spawn_blocking(move || {
+        last_connection::save(&path, &SystemKeyring, mode, folder, url)
+    })
+    .await?
 }
 
 #[tauri::command]
 pub async fn pick_folder(app: AppHandle) -> Result<Option<String>, ManagerError> {
     let folder = app.dialog().file().blocking_pick_folder();
     Ok(folder.map(|f| f.to_string()))
+}
+
+/// Carpeta de servidores que se usa si no se elige otra: `~/Lumineria/servidores`.
+/// Se crea si no existe.
+#[tauri::command]
+pub async fn default_server_folder(app: AppHandle) -> Result<String, ManagerError> {
+    let dir = app.path().home_dir()?.join("Lumineria").join("servidores");
+    std::fs::create_dir_all(&dir)?;
+    Ok(dir.to_string_lossy().into_owned())
 }
 
 fn agent_pid_path(app: &AppHandle) -> Result<std::path::PathBuf, ManagerError> {
@@ -196,6 +202,8 @@ pub async fn start_local_agent(
         )));
     }
 
+    // Se cierra a propósito la conexión anterior: que el agente muera no es una caída.
+    drop(state.connection.lock().await.take());
     let pid_path = agent_pid_path(&app)?;
     let mut local_agent = state.local_agent.lock().await;
     match local_agent.take() {

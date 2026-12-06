@@ -1,3 +1,4 @@
+mod backups;
 mod console;
 mod files;
 mod icon;
@@ -13,6 +14,60 @@ use protocol::{ClientRequest, ServerEvent};
 use std::collections::HashMap;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
+
+/// Descripción de las peticiones que cambian algo; `None` para las de solo
+/// lectura. Exhaustivo a propósito, como `request_server_id`.
+pub(crate) fn change_label(request: &ClientRequest) -> Option<&'static str> {
+    use ClientRequest as R;
+    Some(match request {
+        R::StartServer { .. } => "encender el servidor",
+        R::StopServer { .. } => "apagar el servidor",
+        R::RestartServer { .. } => "reiniciar el servidor",
+        R::StartStack => "encender todos los servidores",
+        R::StopStack => "apagar todos los servidores",
+        R::RestartStack => "reiniciar todos los servidores",
+        R::SetMotd { .. } => "cambiar el MOTD",
+        R::SetPort { .. } => "cambiar el puerto",
+        R::UploadServerIcon { .. } => "cambiar el icono",
+        R::SendConsoleCommand { .. } => "enviar un comando de consola",
+        R::CreateServer { .. } => "crear un servidor",
+        R::DeleteServer { .. } => "borrar un servidor",
+        R::RecreateContainer { .. } => "recrear el contenedor",
+        R::UpdateServer { .. } | R::AutoUpdateServer { .. } => "actualizar el servidor",
+        R::SyncMods { .. } | R::SyncPackToServer { .. } => "sincronizar los mods",
+        R::AddModPackwiz { .. } | R::UploadModPackwiz { .. } => "añadir un mod",
+        R::RemoveModPackwiz { .. } => "quitar un mod",
+        R::ChangePackwizModSide { .. } => "cambiar el lado de un mod",
+        R::PublishPackwiz { .. } => "publicar el pack",
+        R::UnpublishPackwiz { .. } => "retirar el pack",
+        R::WriteFile { .. } => "guardar un archivo",
+        R::DeleteFile { .. } => "borrar un archivo",
+        R::MoveFile { .. } => "mover un archivo",
+        R::CreateDirectory { .. } => "crear una carpeta",
+        R::AddVelocityPlugin { .. }
+        | R::RemoveVelocityPlugin { .. }
+        | R::SetVelocityMcVersionHint { .. }
+        | R::SyncVelocityPlugins { .. } => "cambiar plugins de Velocity",
+        R::SetPublishConfig { .. } => "cambiar la publicación",
+        R::RestoreTrash { .. } => "restaurar de la papelera",
+        R::EmptyTrash => "vaciar la papelera",
+        R::DeleteTrashItem { .. } => "borrar de la papelera",
+        R::CreateBackup { .. } => "crear una copia del mundo",
+        R::RestoreBackup { .. } => "restaurar una copia del mundo",
+        R::DeleteBackup { .. } => "borrar una copia del mundo",
+        R::Hello { .. }
+        | R::ListServers
+        | R::SubscribeLogs { .. }
+        | R::UnsubscribeLogs { .. }
+        | R::ListPackwizFiles { .. }
+        | R::ListPackwizMods { .. }
+        | R::ReadFile { .. }
+        | R::ListVelocityPlugins { .. }
+        | R::GetPublishConfig
+        | R::ListTrash
+        | R::ListBackups { .. } => return None,
+    })
+}
 
 pub(crate) async fn handle_request(
     request: ClientRequest,
@@ -164,12 +219,23 @@ pub(crate) async fn handle_request(
         ClientRequest::RestoreTrash { id } => trash::restore_trash(state, tx, id).await,
         ClientRequest::EmptyTrash => trash::empty_trash(state, tx).await,
         ClientRequest::DeleteTrashItem { id } => trash::delete_trash_item(state, tx, id).await,
+
+        ClientRequest::ListBackups { id } => backups::list_backups(state, tx, id).await,
+        ClientRequest::CreateBackup { id, name } => {
+            backups::create_backup(state, tx, id, name).await
+        }
+        ClientRequest::RestoreBackup { id, name } => {
+            backups::restore_backup(state, tx, id, name).await
+        }
+        ClientRequest::DeleteBackup { id, name } => {
+            backups::delete_backup(state, tx, id, name).await
+        }
     }
 }
 
 /// Id de servidor que trae la petición, si trae alguno. El `match` es exhaustivo
 /// a propósito: una variante nueva obliga a decidir si su id se valida.
-fn request_server_id(request: &ClientRequest) -> Option<&str> {
+pub(crate) fn request_server_id(request: &ClientRequest) -> Option<&str> {
     match request {
         ClientRequest::StartServer { id }
         | ClientRequest::SetMotd { id, .. }
@@ -204,7 +270,11 @@ fn request_server_id(request: &ClientRequest) -> Option<&str> {
         | ClientRequest::PublishPackwiz { id, .. }
         | ClientRequest::UnpublishPackwiz { id, .. }
         | ClientRequest::ListPackwizMods { id }
-        | ClientRequest::ChangePackwizModSide { id, .. } => Some(id),
+        | ClientRequest::ChangePackwizModSide { id, .. }
+        | ClientRequest::ListBackups { id }
+        | ClientRequest::CreateBackup { id, .. }
+        | ClientRequest::RestoreBackup { id, .. }
+        | ClientRequest::DeleteBackup { id, .. } => Some(id),
         ClientRequest::ListServers
         | ClientRequest::StartStack
         | ClientRequest::StopStack

@@ -6,7 +6,7 @@
     justify-content: space-between;
     align-items: center;
     background: rgba(255, 255, 255, 0.03);
-    border: 1px solid rgba(192, 132, 252, 0.25);
+    border: 1px solid color-mix(in srgb, var(--primary-glow) 25%, transparent);
     border-radius: 8px;
     padding: 10px 14px;
     color: #e5e5e5;
@@ -14,15 +14,15 @@
     cursor: pointer;
     transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
-.loader-picker-trigger:hover { border-color: var(--primary-glow, #c084fc); }
+.loader-picker-trigger:hover { border-color: var(--primary-glow); }
 .loader-picker.open .loader-picker-trigger {
-    border-color: var(--primary-glow, #c084fc);
-    box-shadow: 0 0 0 3px rgba(192, 132, 252, 0.15);
+    border-color: var(--primary-glow);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-glow) 15%, transparent);
 }
 .loader-picker-trigger:disabled { opacity: 0.5; cursor: not-allowed; }
 
 .loader-picker-chevron {
-    color: var(--primary-glow, #c084fc);
+    color: var(--primary-glow);
     font-size: 0.75rem;
     transition: transform 0.15s ease;
 }
@@ -35,8 +35,8 @@
     right: 0;
     max-height: 220px;
     overflow-y: auto;
-    background: #14101f;
-    border: 1px solid rgba(192, 132, 252, 0.25);
+    background: var(--surface-brand);
+    border: 1px solid color-mix(in srgb, var(--primary-glow) 25%, transparent);
     border-radius: 8px;
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
     z-index: 50;
@@ -55,8 +55,8 @@
     font-size: 0.85rem;
     color: #d4d4d8;
 }
-.loader-picker-item:hover { background: rgba(192, 132, 252, 0.12); }
-.loader-picker-item.selected { background: rgba(192, 132, 252, 0.18); color: #fff; }
+.loader-picker-item:hover { background: color-mix(in srgb, var(--primary-glow) 12%, transparent); }
+.loader-picker-item.selected { background: color-mix(in srgb, var(--primary-glow) 18%, transparent); color: #fff; }
 
 .loader-picker-badge {
     font-size: 0.65rem;

@@ -9,7 +9,8 @@ pub fn validate_server_id(id: &str) -> Result<(), AgentError> {
     if id.is_empty() {
         return Err(AgentError::invalid("el id no puede estar vacío"));
     }
-    if id == "." || id == ".." || id == crate::trash::TRASH_DIR {
+    if id == "." || id == ".." || id == crate::trash::TRASH_DIR || id == crate::backups::BACKUPS_DIR
+    {
         return Err(AgentError::invalid(format!("id inválido: '{id}'")));
     }
     if id.starts_with('-') {
@@ -26,6 +27,40 @@ pub fn validate_server_id(id: &str) -> Result<(), AgentError> {
         return Err(AgentError::invalid(
             "el id no puede contener caracteres de control",
         ));
+    }
+    Ok(())
+}
+
+/// Valida el nombre de una copia de seguridad: acaba siendo un nombre de archivo.
+pub fn validate_backup_name(name: &str) -> Result<(), AgentError> {
+    let valid = name.len() <= 64
+        && name.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
+    if !valid {
+        return Err(AgentError::invalid(format!(
+            "nombre de copia inválido: '{name}' (hasta 64 letras, números, '-', '_' o '.'; empieza por letra o número)"
+        )));
+    }
+    Ok(())
+}
+
+/// Valida el nombre de un `.jar` subido al pack: un único componente de ruta
+/// que acaba en `.jar` (sin distinguir mayúsculas) y sin caracteres de control.
+pub fn validate_jar_filename(name: &str) -> Result<(), AgentError> {
+    let valid = !name.is_empty()
+        && name.len() <= 255
+        && !name.starts_with('.')
+        && !name.contains(['/', '\\', ':'])
+        && !name.contains("..")
+        && !name.chars().any(char::is_control)
+        && name.to_ascii_lowercase().ends_with(".jar")
+        && name.len() > ".jar".len();
+    if !valid {
+        return Err(AgentError::invalid(format!(
+            "nombre de .jar inválido: '{name}' (solo un nombre de archivo que acabe en .jar)"
+        )));
     }
     Ok(())
 }
@@ -84,6 +119,7 @@ mod tests {
     fn server_id_rejects_dangerous_values() {
         for id in [
             "../x", "/etc", "-rf", "..", ".", "", "a/b", "a\\b", "a\nb", "c:x", ".trash",
+            ".backups",
         ] {
             assert!(validate_server_id(id).is_err(), "debería rechazar {id:?}");
         }
@@ -93,6 +129,44 @@ mod tests {
     fn server_id_accepts_normal_values() {
         for id in ["survival-1", "Lobby_2", "mods.v2", "mi servidor"] {
             assert!(validate_server_id(id).is_ok(), "debería aceptar {id:?}");
+        }
+    }
+
+    #[test]
+    fn backup_names_cannot_be_paths() {
+        for name in [
+            "", "..", "../x", "/etc", "a/b", "a\\b", ".oculta", "-rf", "a b", "á",
+        ] {
+            assert!(validate_backup_name(name).is_err(), "{name:?}");
+        }
+        assert!(validate_backup_name(&"a".repeat(65)).is_err());
+        assert!(validate_backup_name("antes-del-evento_1.2").is_ok());
+    }
+
+    #[test]
+    fn jar_filename_must_be_a_plain_jar_name() {
+        for name in [
+            "",
+            ".jar",
+            ".oculto.jar",
+            "../x.jar",
+            "a/b.jar",
+            "a\\b.jar",
+            "x.zip",
+            "x.jar.exe",
+            "a\nb.jar",
+            "c:x.jar",
+        ] {
+            assert!(
+                validate_jar_filename(name).is_err(),
+                "debería rechazar {name:?}"
+            );
+        }
+        for name in ["sodium-0.5.jar", "Mod_1+2.JAR"] {
+            assert!(
+                validate_jar_filename(name).is_ok(),
+                "debería aceptar {name:?}"
+            );
         }
     }
 

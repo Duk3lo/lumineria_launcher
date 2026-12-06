@@ -1,0 +1,257 @@
+/* Pantalla de conexión: tarjeta centrada con el estado del agente, el modo (local o remoto)
+   y las conexiones recientes. Usa la paleta Catppuccin del manager (el proyecto no define
+   variables CSS): crust #11111b, mantle #181825, base #1e1e2e, surface #313244/#45475a,
+   overlay #6c7086, subtext #a6adc8, text #cdd6f4, verde #a6e3a1, azul #89b4fa, rojo #f38ba8, amarillo #f9e2af. */
+
+#view-connection {
+    align-items: center;
+    min-height: 100%;
+}
+
+.conn-card {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 640px;
+    margin: auto 0;
+    padding: clamp(20px, 4vw, 36px);
+    background: #181825;
+    border: 1px solid #313244;
+    border-radius: 12px;
+    box-shadow: 0 12px 32px rgba(17, 17, 27, 0.45);
+}
+
+.conn-header h1 {
+    margin: 0 0 8px;
+    font-size: 1.6rem;
+    color: #cdd6f4;
+    overflow-wrap: anywhere;
+}
+
+.conn-header p {
+    margin: 0;
+    color: #a6adc8;
+    font-size: 0.95rem;
+    line-height: 1.5;
+}
+
+/* Estado de la conexión: discreto, un único renglón de información. */
+.conn-state {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-top: 22px;
+    padding: 10px 14px;
+    background: #1e1e2e;
+    border: 1px solid #313244;
+    border-left: 3px solid #6c7086;
+    border-radius: 8px;
+    font-size: 0.9em;
+}
+
+.conn-state[data-state="connected"] { border-left-color: #a6e3a1; }
+.conn-state[data-state="connecting"],
+.conn-state[data-state="reconnecting"] { border-left-color: #f9e2af; }
+.conn-state[data-state="error"] { border-left-color: #f38ba8; }
+
+.conn-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    flex: none;
+    background: #6c7086;
+}
+
+.conn-state[data-state="connected"] .conn-dot { background: #a6e3a1; }
+.conn-state[data-state="connecting"] .conn-dot,
+.conn-state[data-state="reconnecting"] .conn-dot { background: #f9e2af; animation: conn-pulse 1s ease-in-out infinite; }
+.conn-state[data-state="error"] .conn-dot { background: #f38ba8; }
+
+@keyframes conn-pulse {
+    50% { opacity: 0.35; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .conn-state .conn-dot { animation-duration: 2.5s !important; }
+}
+
+.conn-state-text {
+    flex: 1;
+    min-width: 200px;
+}
+
+.conn-state-text strong {
+    color: #cdd6f4;
+}
+
+.conn-state-text p {
+    margin: 4px 0 0;
+    color: #a6adc8;
+    font-size: 0.95em;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+}
+
+.conn-state .conn-btn {
+    flex: none;
+}
+
+/* Bloques de modo (local / remoto) y secciones separadas por una línea. */
+.conn-panel,
+.conn-recents {
+    margin-top: 22px;
+    padding-top: 22px;
+    border-top: 1px solid #313244;
+}
+
+.conn-label {
+    display: block;
+    margin: 0 0 8px;
+    color: #a6adc8;
+    font-size: 0.9rem;
+    font-weight: 600;
+}
+
+/* Ruta de la carpeta: caja propia que envuelve o hace scroll, nunca desborda la tarjeta. */
+.conn-path {
+    box-sizing: border-box;
+    max-height: 9em;
+    margin: 0 0 16px;
+    padding: 12px 14px;
+    overflow-y: auto;
+    background: #11111b;
+    border: 1px solid #45475a;
+    border-radius: 8px;
+    color: #a6e3a1;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.9rem;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+}
+
+/* Campo de dirección remota a todo el ancho (los estilos globales de input se sobrescriben aquí). */
+.conn-input {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 44px;
+    margin: 0 0 16px;
+    padding: 10px 14px;
+    background: #11111b;
+    color: #cdd6f4;
+    border: 1px solid #45475a;
+    border-radius: 8px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.95rem;
+}
+
+.conn-input::placeholder {
+    color: #6c7086;
+}
+
+.conn-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.conn-btn {
+    box-sizing: border-box;
+    flex: 1 1 180px;
+    min-height: 44px;
+    padding: 10px 18px;
+    border-radius: 8px;
+    font-size: 0.95rem;
+    font-weight: 600;
+    line-height: 1.2;
+}
+
+/* Acción principal: ocupa la primera fila y es la más visible. */
+.conn-btn-main {
+    flex-basis: 100%;
+    min-height: 48px;
+    font-size: 1rem;
+}
+
+.conn-btn-primary {
+    background: #89b4fa;
+    color: #11111b;
+}
+
+.conn-btn-primary:hover {
+    background: #b4befe;
+}
+
+.conn-btn-primary:disabled {
+    background: #45475a;
+    color: #a6adc8;
+}
+
+/* Acciones secundarias: mismo tamaño, pero sin competir con la principal. */
+.conn-btn-secondary {
+    background: #313244;
+    color: #cdd6f4;
+    border: 1px solid #45475a;
+}
+
+.conn-btn-secondary:hover {
+    background: #45475a;
+}
+
+.conn-recents h2 {
+    margin: 0 0 10px;
+    color: #a6adc8;
+    font-size: 0.95rem;
+    font-weight: 600;
+}
+
+.recent-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.recent-list .recent-empty {
+    padding: 6px 0;
+    color: #6c7086;
+    font-size: 0.9em;
+}
+
+.recent-btn {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 44px;
+    padding: 10px 14px;
+    text-align: left;
+    background: #313244;
+    color: #cdd6f4;
+    font-weight: normal;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.recent-btn:hover {
+    background: #45475a;
+}
+
+/* En ventanas estrechas: menos margen alrededor y tarjeta a todo el ancho disponible. */
+@media (max-width: 720px) {
+    .content:has(> #view-connection:not(.hidden)) {
+        padding: 20px 14px;
+    }
+
+    .conn-card {
+        padding: 20px 16px;
+        border-radius: 10px;
+    }
+}
+
+/* Sin conexión con el agente solo se ve la pantalla de conexión. El atributo data-conn
+   lo fija ui/connectionState.js en <body>; los elementos con data-needs-connection están en index.html. */
+body[data-conn="offline"] [data-needs-connection] {
+    display: none !important;
+}

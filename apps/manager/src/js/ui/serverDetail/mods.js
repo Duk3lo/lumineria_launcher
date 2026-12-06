@@ -1,15 +1,38 @@
 import {
-    addMod, removeMod, uploadMod, publishModpack, syncPackToServer,
+    addMod, removeMod, uploadMod, uploadDroppedJars, publishModpack, syncPackToServer,
     listPackwizMods, unpublishModpack, deleteFile, changePackwizModSide,
 } from '../../features/actions.js';
 import { showConfirm, showPrompt } from '../confirmModal.js';
 import { toastWarning, toastError } from '../toast.js';
 import { withGuard } from '../guard.js';
 import { readFileAsBase64 } from '../../utils/readFile.js';
+import { listen } from '../../core/tauri.js';
 import { STATE } from '../../core/state.js';
 import { h } from '../../utils/dom.js';
+import { CONN, currentConnection } from '../connectionState.js';
 
 const current = STATE.current;
+// Evento que emite el manager (lib.rs) cuando se suelta algo en la ventana.
+const JARS_DROPPED_EVENT = 'jars-dropped';
+
+// Solo con conexión y con la pestaña de mods de un servidor abierto.
+function onJarsDropped(paths, readFolder) {
+    const pane = document.getElementById('tab-packwiz');
+    const detail = document.getElementById('view-server-detail');
+    const onModsTab = !!pane && !pane.classList.contains('hidden')
+        && !!detail && !detail.classList.contains('hidden');
+    if (!onModsTab || !current.id || currentConnection() !== CONN.CONNECTED) return;
+
+    const jars = paths.filter(p => p.toLowerCase().endsWith('.jar'));
+    if (jars.length === 0) return void toastWarning("Solo se aceptan archivos .jar.");
+    if (jars.length < paths.length) {
+        toastWarning(`Se ignoran ${paths.length - jars.length} archivo(s) que no son .jar.`);
+    }
+    const folder = readFolder();
+    if (folder === null) return;
+    uploadDroppedJars(current.id, jars, folder)
+        .catch(err => toastError(err, "No se pudieron subir los .jar"));
+}
 
 export function initModsTab() {
     const btnClearConsole = document.getElementById('btn-clear-pw-console');
@@ -51,6 +74,23 @@ export function initModsTab() {
         }, '⏳ Añadiendo...');
     }
 
+    // Carpeta elegida para las subidas; null si la personalizada está vacía.
+    const readUploadFolder = () => {
+        let folder = uploadCategorySelect ? uploadCategorySelect.value : 'mods';
+        if (folder === 'custom') {
+            const custom = uploadCategoryCustomInput ? uploadCategoryCustomInput.value.trim() : '';
+            if (!custom) {
+                toastWarning("Escribe el nombre de la carpeta personalizada.");
+                return null;
+            }
+            folder = custom;
+        }
+        return folder;
+    };
+
+    listen(JARS_DROPPED_EVENT, (event) => onJarsDropped(event.payload, readUploadFolder))
+        .catch(err => toastError(err, "No se pudo activar el arrastre de mods"));
+
     const btnUploadCustom = document.getElementById('btn-pw-upload-custom');
     if (btnUploadCustom) {
         withGuard(btnUploadCustom, async () => {
@@ -58,12 +98,8 @@ export function initModsTab() {
             if (!fileInput || fileInput.files.length === 0) return void toastWarning("Selecciona un archivo .jar/.zip");
             const file = fileInput.files[0];
 
-            let folder = uploadCategorySelect ? uploadCategorySelect.value : 'mods';
-            if (folder === 'custom') {
-                const custom = uploadCategoryCustomInput ? uploadCategoryCustomInput.value.trim() : '';
-                if (!custom) return void toastWarning("Escribe el nombre de la carpeta personalizada.");
-                folder = custom;
-            }
+            const folder = readUploadFolder();
+            if (folder === null) return;
 
             await uploadMod(current.id, file.name, await readFileAsBase64(file), folder, "packwiz");
             fileInput.value = "";

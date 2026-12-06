@@ -44,7 +44,7 @@
 }
 .toggle-switch input:checked + .toggle-slider {
     background: linear-gradient(45deg, var(--secondary-glow), var(--accent));
-    box-shadow: 0 0 10px rgba(56, 189, 248, 0.5);
+    box-shadow: 0 0 10px color-mix(in srgb, var(--secondary-glow) 50%, transparent);
 }
 .toggle-switch input:checked + .toggle-slider::before { transform: translateX(18px); }
 .toggle-switch input:disabled + .toggle-slider { opacity: 0.4; cursor: default; }

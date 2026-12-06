@@ -3,7 +3,7 @@ import { updater, tauriProcess, invoke } from './tauri.js';
 import { drawProfiles, updateStatus, initSettingsPanel, initInstanceEventListeners } from '../ui/ui.js';
 import { initDialogs } from '../ui/dialogs.js';
 import { initConsole } from '../ui/console.js';
-import { iniciarJuego, abrirCarpetaInstancia, requestCancelPreparation } from '../features/instances/launcher.js';
+import { iniciarJuego, abrirCarpetaInstancia, requestCancelPreparation, initRenameRequests } from '../features/instances/launcher.js';
 import { initInstanceDetail, openInstanceDetail } from '../features/instances/instanceDetail.js';
 import { initCreator } from '../features/instances/creator.js';
 import { closeLoginModal, handleOfflineLogin, handleMicrosoftLogin, handleMicrosoftLoginCancel, initAuth, handleAccountButton, closeAccountsModal, handleAddAccount } from '../features/auth/auth.js';
@@ -25,6 +25,17 @@ async function checkForUpdates() {
     }
 }
 
+// Marca el destino activo de la barra inferior: clase para el estilo y
+// aria-current="page" en el botón para la accesibilidad.
+function setActiveDestination(item) {
+    document.querySelectorAll('.game-list li').forEach(li => {
+        li.classList.remove('active');
+        li.querySelector('.nav-item')?.removeAttribute('aria-current');
+    });
+    item.classList.add('active');
+    item.querySelector('.nav-item')?.setAttribute('aria-current', 'page');
+}
+
 function withTimeout(promise, ms) {
     return Promise.race([
         promise,
@@ -44,6 +55,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         await fetchProfiles();
         drawProfiles('custom');
         initDialogs();
+        initRenameRequests();
         initConsole();
 
         withTimeout(syncInstalledProfilesFromDatabase(), 8000)
@@ -61,8 +73,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         document.getElementById('login-microsoft-cancel-btn')?.addEventListener('click', handleMicrosoftLoginCancel);
 
         document.getElementById('btn-play-now').addEventListener('click', (e) => {
-            document.querySelectorAll('.game-list li').forEach(li => li.classList.remove('active'));
-            e.currentTarget.classList.add('active');
+            setActiveDestination(e.currentTarget);
 
             viewGrid.classList.add('hidden');
             viewExplore.classList.add('hidden');
@@ -72,8 +83,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
 
         document.getElementById('btn-my-instances').addEventListener('click', (e) => {
-            document.querySelectorAll('.game-list li').forEach(li => li.classList.remove('active'));
-            e.currentTarget.classList.add('active');
+            setActiveDestination(e.currentTarget);
 
             viewPlay.classList.add('hidden');
             viewExplore.classList.add('hidden');
@@ -87,8 +97,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
 
         document.getElementById('btn-local-instances')?.addEventListener('click', (e) => {
-            document.querySelectorAll('.game-list li').forEach(li => li.classList.remove('active'));
-            e.currentTarget.classList.add('active');
+            setActiveDestination(e.currentTarget);
 
             viewPlay.classList.add('hidden');
             viewExplore.classList.add('hidden');
@@ -102,8 +111,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
 
         document.getElementById('btn-explore-modpacks').addEventListener('click', (e) => {
-            document.querySelectorAll('.game-list li').forEach(li => li.classList.remove('active'));
-            e.currentTarget.classList.add('active');
+            setActiveDestination(e.currentTarget);
 
             viewPlay.classList.add('hidden');
             viewGrid.classList.add('hidden');

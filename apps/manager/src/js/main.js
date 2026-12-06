@@ -1,8 +1,9 @@
 import { listen } from './core/tauri.js';
+import { emit, EVENTS } from './core/events.js';
 import { initTabs } from './ui/tabs.js';
 import { initConnection, restoreLastConnection } from './features/connection.js';
 import { initCreator } from './features/creator.js';
-import { initServerDetail, appendPackwizLog, appendUpdateLog, renderPackwizMods, handleFilesListEvent, handleFileContentEvent, handleVelocityPluginsListEvent, updateDetailStatus, refreshExplorers } from './ui/serverDetail/index.js';
+import { initServerDetail, appendPackwizLog, appendUpdateLog, renderPackwizMods, handleFilesListEvent, handleFileContentEvent, handleVelocityPluginsListEvent, updateDetailStatus, refreshExplorers, renderBackups, refreshBackups } from './ui/serverDetail/index.js';
 import { appendLine } from './features/logs.js';
 import { renderServers } from './ui/serverList.js';
 import { updateStatus } from './ui/status.js';
@@ -50,11 +51,24 @@ document.addEventListener("DOMContentLoaded", async () => {
     initPublishSettings();
     initTrash();
 
+    // El agente cerró la conexión por su cuenta: mismo camino que un fallo de petición.
+    await listen("agent-connection-lost", () => emit(EVENTS.CONNECTION_LOST));
+
     await listen("server-event", (event) => {
         const data = event.payload;
 
         if (data.type === "welcome") {
             applyRuntimes(data.runtimes || []);
+        } else if (data.type === "activity") {
+            // `toast` escribe el texto como texto, nunca como HTML.
+            const where = data.server ? ` (${data.server})` : '';
+            toast(`${data.user} pidió ${data.action}${where}`, 'info');
+            invoke_ws_action({ type: "list_servers" });
+            if (STATE.current.id && data.server === STATE.current.id) {
+                listPackwizMods(STATE.current.id);
+                refreshExplorers();
+                refreshBackups();
+            }
         } else if (data.type === "runtime_unavailable") {
             showRuntimeBanner(true);
             toastError(data.message, 'No hay runtime de contenedores');
@@ -117,7 +131,12 @@ document.addEventListener("DOMContentLoaded", async () => {
             handleTrashedEvent(data.item);
         } else if (data.type === "trash_restored") {
             handleTrashRestoredEvent();
-            if (STATE.current.id) refreshExplorers();
+            if (STATE.current.id) {
+                refreshExplorers();
+                refreshBackups();
+            }
+        } else if (data.type === "backup_list") {
+            renderBackups(data);
         } else if (data.type === "publish_config") {
             applyRemotePublishConfig(data);
         }

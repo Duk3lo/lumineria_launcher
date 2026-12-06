@@ -1,6 +1,8 @@
 use super::listing;
 use super::listing::{collect_mods_with_sides, remove_client_only_files};
-use super::mods::{detect_add_source, resolve_meta_folder, upload_own_jar};
+use super::mods::{
+    detect_add_source, resolve_meta_folder, upload_own_jar, AddSource, AddSourceError,
+};
 use super::sides::{apply_default_sides, change_mod_side, suggest_default_side};
 use crate::api::state::AppState;
 use crate::publisher::PublishTarget;
@@ -22,6 +24,7 @@ fn test_state(root: &Path) -> AppState {
         domain: Arc::new(RwLock::new("http://localhost".to_string())),
         token: Arc::new("t".to_string()),
         busy: Arc::new(Mutex::new(HashSet::new())),
+        activity: tokio::sync::broadcast::channel(1).0,
     }
 }
 
@@ -48,21 +51,97 @@ fn pack_with_files(root: &Path, id: &str) -> std::path::PathBuf {
 fn detect_add_source_picks_the_right_backend() {
     assert_eq!(
         detect_add_source("https://www.curseforge.com/minecraft/mc-mods/jei"),
-        ("cf", None)
+        Ok(AddSource::CurseForge)
     );
     assert_eq!(
         detect_add_source("https://modrinth.com/mod/sodium"),
-        ("modrinth", None)
+        Ok(AddSource::Modrinth)
     );
-    assert_eq!(detect_add_source("  sodium  "), ("modrinth", None));
+    assert_eq!(detect_add_source("  sodium  "), Ok(AddSource::Modrinth));
     assert_eq!(
         detect_add_source("https://example.org/dl/mod-1.0.jar?x=1"),
-        ("url", Some("mod-1.0".to_string()))
+        Ok(AddSource::DirectJar {
+            name: "mod-1.0".into()
+        })
+    );
+}
+
+#[test]
+fn github_repo_root_uses_packwiz_github() {
+    for url in [
+        "https://github.com/owner/repo",
+        "https://github.com/owner/repo/",
+        "https://www.github.com/owner/repo.git",
+        "https://github.com/owner/repo?tab=readme",
+    ] {
+        assert_eq!(detect_add_source(url), Ok(AddSource::GitHub), "{url}");
+    }
+}
+
+#[test]
+fn github_release_jar_is_a_direct_jar() {
+    assert_eq!(
+        detect_add_source("https://github.com/owner/repo/releases/download/v1.2/mod-1.2.jar"),
+        Ok(AddSource::DirectJar {
+            name: "mod-1.2".into()
+        })
+    );
+}
+
+#[test]
+fn other_github_pages_are_rejected() {
+    assert_eq!(
+        detect_add_source("https://github.com/owner/repo/issues/4"),
+        Err(AddSourceError::GitHubNotRepo)
     );
     assert_eq!(
-        detect_add_source("https://example.org/"),
-        ("url", Some("archivo".to_string()))
+        detect_add_source("https://github.com/owner/repo/releases"),
+        Err(AddSourceError::GitHubNotRepo)
     );
+}
+
+#[test]
+fn direct_link_that_is_not_a_jar_is_rejected() {
+    assert_eq!(
+        detect_add_source("https://example.org/"),
+        Err(AddSourceError::NotJar)
+    );
+    assert_eq!(
+        detect_add_source("https://example.org/mods/pack.zip"),
+        Err(AddSourceError::NotJar)
+    );
+    assert_eq!(
+        detect_add_source("https://example.org/mod/123"),
+        Err(AddSourceError::NotJar)
+    );
+}
+
+#[test]
+fn direct_jar_name_is_percent_decoded() {
+    assert_eq!(
+        detect_add_source("https://example.org/dl/mod%2B1.0%20beta.JAR"),
+        Ok(AddSource::DirectJar {
+            name: "mod+1.0_beta".into()
+        })
+    );
+}
+
+#[test]
+fn direct_jar_name_never_contains_path_parts() {
+    for url in [
+        "https://example.org/dl/%2E%2E%2F%2E%2E%2Fevil.jar",
+        "https://example.org/dl/..%5Cevil.jar",
+        "https://example.org/dl/....jar",
+        "https://example.org/dl/%2E.jar",
+    ] {
+        let Ok(AddSource::DirectJar { name }) = detect_add_source(url) else {
+            panic!("{url} debería ser un .jar directo");
+        };
+        assert!(!name.contains('/') && !name.contains('\\'), "{name}");
+        assert!(!name.contains(".."), "{name}");
+        assert!(!name.starts_with('.') && !name.ends_with('.'), "{name}");
+        assert!(!name.is_empty(), "{url}");
+    }
 }
 
 #[test]

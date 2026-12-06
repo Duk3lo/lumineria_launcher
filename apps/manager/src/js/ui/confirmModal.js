@@ -23,12 +23,18 @@ function openDialog(modalId, focusId, onKey) {
                 finish(onKey.enter());
             }
         };
-        if (current) current.close(onKey.cancelValue);
-        current = { modal, close: finish };
+        if (current) current.close(current.cancelValue);
+        current = { modal, close: finish, cancelValue: onKey.cancelValue };
         document.addEventListener('keydown', keyHandler, true);
         modal._finish = finish;
         document.getElementById(focusId).focus();
     });
+}
+
+// Cierra el diálogo abierto (si lo hay) como si se hubiera cancelado. Lo usa la
+// pantalla de conexión al caer el agente, para no dejar promesas colgadas.
+export function dismissDialog() {
+    if (current) current.close(current.cancelValue);
 }
 
 export function initConfirmModal() {

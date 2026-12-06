@@ -5,6 +5,11 @@
     --primary-glow: #c084fc;
     --secondary-glow: #38bdf8;
     --accent: #f472b6;
+    /* Extremos de los degradados de marca (botones, tarjetas, kill-buttons) */
+    --brand-violet: #7c3aed;
+    --brand-pink: #db2777;
+    /* Superficie tintada con el morado de marca (desplegables) */
+    --surface-brand: #14101f;
     --text: #f1f5f9;
     --text-dim: #94a3b8;
 

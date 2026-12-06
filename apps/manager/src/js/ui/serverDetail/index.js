@@ -11,11 +11,13 @@ import { initSettingsTab } from './settings.js';
 import { initLogsTab } from './logs.js';
 import { initUpdatesTab } from './updates.js';
 import { initModsTab } from './mods.js';
+import { initBackupsTab, showBackupsFor, setBackupsServerStatus } from './backups.js';
 
 export { handleFilesListEvent, handleFileContentEvent, refreshExplorers } from './files.js';
 export { handleVelocityPluginsListEvent } from './plugins.js';
 export { appendPackwizLog, appendUpdateLog } from './logs.js';
 export { renderPackwizMods } from './mods.js';
+export { renderBackups, refreshBackups } from './backups.js';
 
 const current = STATE.current;
 
@@ -103,6 +105,7 @@ export function initServerDetail() {
     initLogsTab();
     initUpdatesTab();
     initModsTab();
+    initBackupsTab();
 }
 
 export async function openServerDetail(server) {
@@ -113,6 +116,7 @@ export async function openServerDetail(server) {
     try { localStorage.setItem('lumineria.lastServerId', server.id); } catch { /* sin almacenamiento */ }
     if (titleEl) titleEl.innerText = server.display_name;
     if (badgeEl) badgeEl.innerText = `${server.server_type} ${server.mc_version}`;
+    showBackupsFor(server);
     updateDetailStatus(server.status);
 
     const publishInput = document.getElementById('pw-publish-input');
@@ -152,6 +156,7 @@ export async function openServerDetail(server) {
 }
 
 export function updateDetailStatus(status) {
+    setBackupsServerStatus(status);
     if (!statusTextEl) return;
     const labels = {
         running: '🟢 En ejecución',

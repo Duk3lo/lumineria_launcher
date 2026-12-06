@@ -29,7 +29,7 @@ Comandos disponibles:
 # Revisa que estén podman/jq/curl/python3/unzip.
 ./target/release/lumineria-agent check-deps
 
-# Los instala (con confirmación) usando apt/dnf del sistema — nunca curl|bash.
+# Los instala (con confirmación) usando apt/dnf/pacman del sistema — nunca curl|bash.
 ./target/release/lumineria-agent check-deps --install
 
 # Levanta el WebSocket. --root es la carpeta que contiene
@@ -72,7 +72,47 @@ El dominio DuckDNS debe apuntar a la IP pública de casa.
 Los `.jar` propios subidos al pack se sirven desde el propio pack
 (`<pack>/_jars/...`) con su `.pw.toml`; su URL se fija al publicar.
 
+### Alternativa: servir con nginx (VPS)
+
+El servidor integrado es la opción recomendada. Usa nginx solo si las pruebas de
+carga lo piden o si la VPS ya sirve otras webs. Publica por SSH
+(`--vps-ssh-host`) y apunta `root` a la misma carpeta web de la VPS:
+
+```nginx
+server {
+    listen 443 ssl;
+    http2 on;                      # nginx 1.25.1+; antes: listen 443 ssl http2;
+    server_name lumineria.duckdns.org;
+    ssl_certificate     /etc/letsencrypt/live/lumineria.duckdns.org/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/lumineria.duckdns.org/privkey.pem;
+
+    root /ruta/a/la/carpeta/web;
+    autoindex off;
+    disable_symlinks on;
+    sendfile on;
+    tcp_nopush on;
+
+    location ~ /\. { return 404; } # sin archivos ocultos
+
+    # Los índices cambian al republicar: revalidar siempre.
+    location ~ \.(toml|json)$ {
+        limit_except GET { deny all; }
+        add_header Cache-Control "no-cache";
+    }
+    location / {
+        limit_except GET { deny all; }
+        add_header Cache-Control "public, max-age=3600";
+    }
+}
+```
+
+El certificado de este ejemplo se obtiene aparte (p. ej. con certbot). No
+pongas nginx y `--public-bind` en el mismo puerto.
+
 ### Corrarlo como servicio (systemd)
+
+Si el agente sirve la web directamente en el puerto 443, añade a `[Service]`
+`AmbientCapabilities=CAP_NET_BIND_SERVICE` para no ejecutarlo como root.
 
 ```ini
 # /etc/systemd/system/lumineria-agent.service
@@ -125,6 +165,34 @@ estos comandos invocables desde JS:
 
 Y un evento de Tauri, `server-event`, con el payload tipado como
 `ServerEvent` (`servers`, `log_line`, `status_changed`, `ack`, `error`).
+
+## Compartir el agente con gente de confianza
+
+Un solo agente corre en el equipo de los servidores (como servicio) y todos,
+incluido el dueño, se conectan a él en modo **remoto**. El modo local del manager
+arranca un agente propio solo para ese equipo.
+
+```bash
+# En el equipo del agente. --root es el mismo que en `serve`.
+lumineria-agent user --root /ruta/minecraft-network add ana   # muestra su clave una sola vez
+lumineria-agent user --root /ruta/minecraft-network list
+lumineria-agent user --root /ruta/minecraft-network remove ana  # se desconecta en segundos
+```
+
+Cada persona abre un túnel SSH (`ssh -L 8080:127.0.0.1:8080 usuario@servidor`) y
+conecta el manager a `ws://localhost:8080/ws?token=SU_CLAVE`. Los demás ven un
+aviso de quién pidió cada cambio.
+
+Todas las claves tienen **los mismos permisos que el token principal**, incluida
+la consola y el borrado: dáselas solo a gente de confianza.
+
+## Copias de seguridad de mundos
+
+Pestaña «Copias» de cada servidor. Se guardan en `<root>/.backups/<id>/` como
+`.tar.gz` con el mundo (`level-name`) y sus carpetas `_nether` y `_the_end`.
+Crear y restaurar exigen el servidor apagado, y mientras dura la operación no
+arranca ningún servidor del agente. Antes de restaurar se guarda el estado
+actual. Borrar una copia la mueve a la papelera. No hay copias programadas.
 
 ## Convención de nombres
 

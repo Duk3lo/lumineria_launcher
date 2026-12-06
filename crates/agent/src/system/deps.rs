@@ -25,6 +25,17 @@ pub fn find_in_path(cmd: &str) -> Option<PathBuf> {
 enum PackageManager {
     Apt,
     Dnf,
+    Pacman,
+}
+
+/// Nombre del paquete en cada distro; `REQUIRED_COMMANDS` usa los de Debian.
+fn package_name(pm: PackageManager, pkg: &str) -> &str {
+    match (pm, pkg) {
+        (PackageManager::Dnf, "openssh-client") => "openssh-clients",
+        (PackageManager::Pacman, "openssh-client") => "openssh",
+        (PackageManager::Pacman, "python3") => "python",
+        _ => pkg,
+    }
 }
 
 fn detect_package_manager() -> Result<PackageManager> {
@@ -34,10 +45,13 @@ fn detect_package_manager() -> Result<PackageManager> {
     if find_in_path("dnf").is_some() {
         return Ok(PackageManager::Dnf);
     }
+    if find_in_path("pacman").is_some() {
+        return Ok(PackageManager::Pacman);
+    }
 
     let hint = std::fs::read_to_string("/etc/os-release").unwrap_or_default();
     bail!(
-        "No reconozco un gestor de paquetes soportado (apt/dnf) en esta distro.\n{}",
+        "No reconozco un gestor de paquetes soportado (apt/dnf/pacman) en esta distro.\n{}",
         hint.lines().next().unwrap_or("")
     )
 }
@@ -107,8 +121,15 @@ fn install_packages(pm: PackageManager, sudo_cmd: &str, packages: &[&str]) -> Re
     let mut args: Vec<String> = match pm {
         PackageManager::Apt => vec!["apt-get".into(), "install".into(), "-y".into()],
         PackageManager::Dnf => vec!["dnf".into(), "install".into(), "-y".into()],
+        // Sin `-y`: sincronizar sin actualizar todo deja Arch en un estado parcial.
+        PackageManager::Pacman => vec![
+            "pacman".into(),
+            "-S".into(),
+            "--needed".into(),
+            "--noconfirm".into(),
+        ],
     };
-    args.extend(packages.iter().map(|p| p.to_string()));
+    args.extend(packages.iter().map(|p| package_name(pm, p).to_string()));
 
     tracing::info!("Ejecutando: {} {}", sudo_cmd, args.join(" "));
     let status = SyncCommand::new(sudo_cmd)
@@ -126,30 +147,24 @@ fn install_packages(pm: PackageManager, sudo_cmd: &str, packages: &[&str]) -> Re
 
 async fn ensure_web_server(sudo_cmd: &str, pm: PackageManager) -> Result<()> {
     // 1. ¿Ya hay algo activo en el puerto 80? (Apache o Nginx)
-    let apache_active = SyncCommand::new("systemctl")
-        .args(["is-active", "--quiet", "apache2"])
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false);
+    let active = ["apache2", "httpd", "nginx"].into_iter().find(|service| {
+        SyncCommand::new("systemctl")
+            .args(["is-active", "--quiet", service])
+            .status()
+            .is_ok_and(|s| s.success())
+    });
 
-    let nginx_active = SyncCommand::new("systemctl")
-        .args(["is-active", "--quiet", "nginx"])
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false);
-
-    if apache_active || nginx_active {
+    if let Some(service) = active {
+        println!("✔ Ya hay un servidor web activo ({service}), no instalo nada.");
+    } else if matches!(pm, PackageManager::Pacman) {
+        // El nginx de Arch no sirve /var/www/html sin configurarlo a mano.
         println!(
-            "✔ Ya hay un servidor web activo ({}), no instalo nada.",
-            if apache_active { "apache2" } else { "nginx" }
+            "No hay servidor web activo. En Arch no instalo nginx: usa la publicación \
+             HTTPS integrada o configura tu servidor web para servir /var/www/html."
         );
     } else {
         println!("No hay servidor web activo. Instalando nginx...");
-        let pkg_name = match pm {
-            PackageManager::Apt => "nginx",
-            PackageManager::Dnf => "nginx",
-        };
-        install_packages(pm, sudo_cmd, &[pkg_name])?;
+        install_packages(pm, sudo_cmd, &["nginx"])?;
 
         let status = SyncCommand::new(sudo_cmd)
             .args(["systemctl", "enable", "--now", "nginx"])
@@ -164,7 +179,15 @@ async fn ensure_web_server(sudo_cmd: &str, pm: PackageManager) -> Result<()> {
     //    (evita el problema de sudo sin TTY dentro de publish.sh)
     let user = std::env::var("USER").context("no pude leer $USER")?;
     let status = SyncCommand::new(sudo_cmd)
-        .args(["chown", "-R", &format!("{user}:{user}"), "/var/www/html"])
+        .args(["mkdir", "-p", "/var/www/html"])
+        .status()
+        .context("no pude crear /var/www/html")?;
+    if !status.success() {
+        bail!("mkdir de /var/www/html falló");
+    }
+    // `usuario:` toma su grupo principal, que no siempre se llama igual.
+    let status = SyncCommand::new(sudo_cmd)
+        .args(["chown", "-R", &format!("{user}:"), "/var/www/html"])
         .status()
         .context("no pude ajustar permisos de /var/www/html")?;
     if !status.success() {
@@ -172,4 +195,27 @@ async fn ensure_web_server(sudo_cmd: &str, pm: PackageManager) -> Result<()> {
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn package_names_follow_the_distro() {
+        assert_eq!(package_name(PackageManager::Pacman, "python3"), "python");
+        assert_eq!(
+            package_name(PackageManager::Pacman, "openssh-client"),
+            "openssh"
+        );
+        assert_eq!(
+            package_name(PackageManager::Dnf, "openssh-client"),
+            "openssh-clients"
+        );
+        assert_eq!(
+            package_name(PackageManager::Apt, "openssh-client"),
+            "openssh-client"
+        );
+        assert_eq!(package_name(PackageManager::Pacman, "podman"), "podman");
+    }
 }

@@ -43,6 +43,40 @@ pub(super) fn suggest_default_side(rel_path: &str) -> Option<&'static str> {
     }
 }
 
+/// Contenido de la ficha `.pw.toml` de un mod, si `rel_path` lo es (tiene
+/// `name =` y `filename =`). `None` si es otro archivo, como un `index.toml`.
+async fn read_mod_meta(rel_path: &str, full_path: &std::path::Path) -> Option<String> {
+    if !rel_path.ends_with(".toml") {
+        return None;
+    }
+    let content = tokio::fs::read_to_string(full_path).await.ok()?;
+    let has_name = content.lines().any(|l| l.trim().starts_with("name ="));
+    let has_filename = content.lines().any(|l| l.trim().starts_with("filename ="));
+    (has_name && has_filename).then_some(content)
+}
+
+/// Reescribe la línea `side =` de una ficha de mod (o la añade al final).
+fn with_side(content: &str, side: &str) -> String {
+    let mut found = false;
+    let new_lines: Vec<String> = content
+        .lines()
+        .map(|line| {
+            if line.trim_start().starts_with("side =") {
+                found = true;
+                format!("side = \"{side}\"")
+            } else {
+                line.to_string()
+            }
+        })
+        .collect();
+    let mut new_content = new_lines.join("\n");
+    if !found {
+        new_content.push_str(&format!("\nside = \"{side}\""));
+    }
+    new_content.push('\n');
+    new_content
+}
+
 pub(super) async fn apply_default_sides(
     packwiz_dir: &std::path::Path,
     files_list: &mut [protocol::PackwizMod],
@@ -58,39 +92,13 @@ pub(super) async fn apply_default_sides(
         };
 
         let full_path = packwiz_dir.join(&m.toml_path);
-        let is_meta_toml = m.toml_path.ends_with(".toml") && {
-            if let Ok(content) = tokio::fs::read_to_string(&full_path).await {
-                let has_name = content.lines().any(|l| l.trim().starts_with("name ="));
-                let has_filename = content.lines().any(|l| l.trim().starts_with("filename ="));
-                has_name && has_filename
-            } else {
-                false
-            }
-        };
-
-        if is_meta_toml {
-            if let Ok(content) = tokio::fs::read_to_string(&full_path).await {
-                let mut found = false;
-                let new_lines: Vec<String> = content
-                    .lines()
-                    .map(|line| {
-                        if line.trim_start().starts_with("side =") {
-                            found = true;
-                            format!("side = \"{}\"", suggested)
-                        } else {
-                            line.to_string()
-                        }
-                    })
-                    .collect();
-                let mut new_content = new_lines.join("\n");
-                if !found {
-                    new_content.push_str(&format!("\nside = \"{}\"", suggested));
-                }
-                new_content.push('\n');
-                if tokio::fs::write(&full_path, new_content).await.is_ok() {
-                    m.side = suggested.to_string();
-                    any_changed = true;
-                }
+        if let Some(content) = read_mod_meta(&m.toml_path, &full_path).await {
+            if tokio::fs::write(&full_path, with_side(&content, suggested))
+                .await
+                .is_ok()
+            {
+                m.side = suggested.to_string();
+                any_changed = true;
             }
         } else {
             let index_path = packwiz_dir.join("index.toml");
@@ -176,38 +184,8 @@ pub(crate) async fn change_mod_side(
             }
         };
 
-        let is_meta_toml = toml_path.ends_with(".toml") && {
-            if let Ok(content) = tokio::fs::read_to_string(&full_path).await {
-                let has_name = content.lines().any(|l| l.trim().starts_with("name ="));
-                let has_filename = content.lines().any(|l| l.trim().starts_with("filename ="));
-                has_name && has_filename
-            } else {
-                false
-            }
-        };
-
-        if is_meta_toml {
-            if let Ok(content) = tokio::fs::read_to_string(&full_path).await {
-                let mut found = false;
-                let new_lines: Vec<String> = content
-                    .lines()
-                    .map(|line| {
-                        if line.trim_start().starts_with("side =") {
-                            found = true;
-                            format!("side = \"{}\"", side)
-                        } else {
-                            line.to_string()
-                        }
-                    })
-                    .collect();
-
-                let mut new_content = new_lines.join("\n");
-                if !found {
-                    new_content.push_str(&format!("\nside = \"{}\"", side));
-                }
-                new_content.push('\n');
-                let _ = tokio::fs::write(&full_path, new_content).await;
-            }
+        if let Some(content) = read_mod_meta(&toml_path, &full_path).await {
+            let _ = tokio::fs::write(&full_path, with_side(&content, &side)).await;
         } else {
             let index_path = packwiz_dir.join("index.toml");
             if let Ok(content) = tokio::fs::read_to_string(&index_path).await {
@@ -268,4 +246,27 @@ pub(crate) async fn change_mod_side(
             message: None,
         });
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::with_side;
+
+    #[test]
+    fn with_side_replaces_existing_line() {
+        let content = "name = \"a\"\nside = \"both\"\nfilename = \"a.jar\"\n";
+        assert_eq!(
+            with_side(content, "client"),
+            "name = \"a\"\nside = \"client\"\nfilename = \"a.jar\"\n"
+        );
+    }
+
+    #[test]
+    fn with_side_appends_when_missing() {
+        let content = "name = \"a\"\nfilename = \"a.jar\"";
+        assert_eq!(
+            with_side(content, "server"),
+            "name = \"a\"\nfilename = \"a.jar\"\nside = \"server\"\n"
+        );
+    }
 }

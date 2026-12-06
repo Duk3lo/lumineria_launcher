@@ -1,8 +1,8 @@
 mod auth;
 mod config;
 mod discord;
-mod error;
 mod downloader;
+mod error;
 mod games;
 mod gpu;
 mod hashutil;
@@ -78,8 +78,9 @@ pub fn run() {
             let discord_for_ipc = discord_handle.clone();
             let running_instances = Arc::new(Mutex::new(Vec::new()));
             let running_instances_for_ipc = running_instances.clone();
+            let app_for_ipc = app.handle().clone();
             let ipc_port = tauri::async_runtime::block_on(async move {
-                ipc::start_ipc_bridge(discord_for_ipc, running_instances_for_ipc).await
+                ipc::start_ipc_bridge(app_for_ipc, discord_for_ipc, running_instances_for_ipc).await
             })
             .expect("no se pudo iniciar el puente IPC local");
             discord_handle.send(discord::DiscordCommand::UpdateActivity {

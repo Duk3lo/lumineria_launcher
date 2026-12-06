@@ -128,6 +128,15 @@ pub struct TrashItem {
     pub deleted_at: String,
 }
 
+/// Copia de seguridad de los mundos de un servidor.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BackupInfo {
+    pub name: String,
+    pub size_bytes: u64,
+    /// Fecha de creación en ISO 8601 UTC.
+    pub created_at: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ClientRequest {
@@ -304,6 +313,21 @@ pub enum ClientRequest {
     DeleteTrashItem {
         id: String,
     },
+    ListBackups {
+        id: String,
+    },
+    CreateBackup {
+        id: String,
+        name: String,
+    },
+    RestoreBackup {
+        id: String,
+        name: String,
+    },
+    DeleteBackup {
+        id: String,
+        name: String,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -384,9 +408,19 @@ pub enum ServerEvent {
     Trashed {
         item: TrashItem,
     },
+    /// Otra persona conectada al mismo agente pidió un cambio.
+    Activity {
+        user: String,
+        action: String,
+        server: Option<String>,
+    },
     /// Un elemento volvió a su sitio original.
     TrashRestored {
         item: TrashItem,
+    },
+    BackupList {
+        id: String,
+        backups: Vec<BackupInfo>,
     },
 }
 
@@ -575,6 +609,19 @@ mod tests {
             ClientRequest::RestoreTrash { id: id() },
             ClientRequest::EmptyTrash,
             ClientRequest::DeleteTrashItem { id: id() },
+            ClientRequest::ListBackups { id: id() },
+            ClientRequest::CreateBackup {
+                id: id(),
+                name: "a".into(),
+            },
+            ClientRequest::RestoreBackup {
+                id: id(),
+                name: "a".into(),
+            },
+            ClientRequest::DeleteBackup {
+                id: id(),
+                name: "a".into(),
+            },
         ]
     }
 
@@ -671,6 +718,14 @@ mod tests {
             },
             ServerEvent::Trashed { item: trash_item() },
             ServerEvent::TrashRestored { item: trash_item() },
+            ServerEvent::BackupList {
+                id: id(),
+                backups: vec![BackupInfo {
+                    name: "a".into(),
+                    size_bytes: 10,
+                    created_at: "2026-12-05T10:20:30Z".into(),
+                }],
+            },
         ]
     }
 
@@ -706,7 +761,9 @@ mod tests {
     fn publish_without_new_fields_keeps_pack_values() {
         let old = r#"{"type":"publish_packwiz","id":"s","pack_key":"p","image":null}"#;
         match serde_json::from_str::<ClientRequest>(old).unwrap() {
-            ClientRequest::PublishPackwiz { featured, server, .. } => {
+            ClientRequest::PublishPackwiz {
+                featured, server, ..
+            } => {
                 assert_eq!(featured, None);
                 assert_eq!(server, PackServerUpdate::Keep);
             }

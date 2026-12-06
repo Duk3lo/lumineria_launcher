@@ -4,6 +4,8 @@ const bus = new EventTarget();
 
 export const EVENTS = {
     OPEN_SERVER: 'server:open',
+    // El agente dejó de responder a una petición (ver core/tauri.js).
+    CONNECTION_LOST: 'connection:lost',
 };
 
 export function emit(name, detail) {

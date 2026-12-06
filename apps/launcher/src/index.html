@@ -26,33 +26,25 @@
 <body>
     <div class="launcher-container">
         <div class="main-crystal-overlay"></div>
-        <aside class="sidebar">
+        <header class="app-header">
             <div class="logo">LUMINERIA</div>
-            <ul class="game-list">
-                <li class="active" id="btn-play-now"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-play"></use></svg> Jugar ahora</li>
-                <li id="btn-my-instances"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-gamepad-2"></use></svg> Mis Instancias</li>
-                <li id="btn-local-instances"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-hard-drive"></use></svg> Locales (.minecraft)</li>
-                <li id="btn-explore-modpacks"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-globe"></use></svg> Explorar Modpacks</li>
-            </ul>
-            <button id="btn-new-instance" class="primary-btn" style="margin: 20px; font-size: 0.9rem; padding: 10px;"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-plus"></use></svg>
-                Nueva Instancia</button>
-
-            <div class="sidebar-footer">
+            <div class="app-header-actions">
+                <button id="btn-new-instance" type="button" class="primary-btn app-new-btn"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-plus"></use></svg><span class="btn-label">Nueva Instancia</span></button>
                 <div class="account-row" id="account-row">
-                    <button id="login-btn" class="account-btn">
+                    <button id="login-btn" class="account-btn" type="button">
                         <span class="account-avatar" id="account-avatar"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-user"></use></svg></span>
-                        <span class="account-label-group">
+                        <span class="account-label-group btn-label">
                             <span id="account-label">Iniciar sesión</span>
                             <span id="account-sublabel" class="account-sublabel"></span>
                         </span>
                     </button>
                 </div>
-                <button id="console-toggle-btn" class="account-btn">
+                <button id="console-toggle-btn" class="account-btn app-icon-btn" type="button">
                     <span class="account-avatar"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-terminal"></use></svg></span>
-                    <span>Consola</span>
+                    <span class="btn-label">Consola</span>
                 </button>
             </div>
-        </aside>
+        </header>
 
         <main class="content">
             <div id="view-play" class="view-section">
@@ -197,6 +189,15 @@
                 </div>
             </div>
         </main>
+
+        <nav class="app-nav" aria-label="Destinos">
+            <ul class="game-list">
+                <li class="active" id="btn-play-now"><button type="button" class="nav-item" aria-current="page"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-play"></use></svg><span>Jugar</span></button></li>
+                <li id="btn-my-instances"><button type="button" class="nav-item"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-gamepad-2"></use></svg><span>Instancias</span></button></li>
+                <li id="btn-local-instances"><button type="button" class="nav-item"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-hard-drive"></use></svg><span>Locales</span></button></li>
+                <li id="btn-explore-modpacks"><button type="button" class="nav-item"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-globe"></use></svg><span>Explorar</span></button></li>
+            </ul>
+        </nav>
     </div>
 
     <div id="new-instance-modal" class="modal hidden">

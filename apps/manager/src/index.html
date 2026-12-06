@@ -16,25 +16,31 @@
     <link rel="stylesheet" href="css/components/terminal.css">
     <link rel="stylesheet" href="css/components/tabs.css">
     <link rel="stylesheet" href="css/components/toast.css">
+    <link rel="stylesheet" href="css/components/connection.css">
+    <link rel="stylesheet" href="css/components/file-explorer.css">
+    <link rel="stylesheet" href="css/components/backups.css">
 
     <!-- Ruta corregida hacia el JS principal -->
     <script type="module" src="js/main.js" defer></script>
 </head>
 
-<body>
+<body data-conn="offline">
+    <!-- data-conn lo fija ui/connectionState.js. Los elementos con data-needs-connection
+         solo se muestran con el agente conectado; el resto (modos, carpeta, conectar,
+         reconectar, estado) siempre visible. -->
     <div class="launcher-container">
         <aside class="sidebar">
             <div class="logo">LUMINERIA<br><span style="font-size: 0.5em; color: #a6e3a1;">SERVER MANAGER</span></div>
             <ul class="game-list">
                 <li class="active" id="btn-nav-local">💻 Agente Local</li>
                 <li id="btn-nav-remote">🌐 Agente Remoto</li>
-                <li id="btn-nav-trash">🗑 Papelera</li>
+                <li id="btn-nav-trash" data-needs-connection>🗑 Papelera</li>
             </ul>
-            <button id="btn-new-server" class="primary-btn"
+            <button id="btn-new-server" class="primary-btn" data-needs-connection
                 style="margin: 20px; font-size: 0.9rem; padding: 10px; background-color: #a6e3a1; color: #11111b;">+
                 Crear Servidor</button>
 
-            <button id="btn-publish-settings" class="secondary-btn" style="margin: 0 20px 20px;">⚙️ Config. de
+            <button id="btn-publish-settings" class="secondary-btn" data-needs-connection style="margin: 0 20px 20px;">⚙️ Config. de
                 Publicación</button>
 
             <div class="sidebar-footer">
@@ -43,7 +49,7 @@
                         <span id="connection-status-dot" style="color: #f38ba8;">●</span>
                         <span id="status-panel" role="status">Desconectado</span>
                     </div>
-                    <div id="progress-wrap" class="progress-wrap hidden">
+                    <div id="progress-wrap" class="progress-wrap hidden" data-needs-connection>
                         <div id="progress-label" class="progress-label"></div>
                         <div class="progress-track" role="progressbar" aria-label="Progreso de la instalación"
                             aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progress-track">
@@ -55,33 +61,55 @@
         </aside>
 
         <main class="content">
-            <div id="runtime-banner" class="runtime-banner hidden" role="alert">
+            <div id="runtime-banner" class="runtime-banner hidden" role="alert" data-needs-connection>
                 <strong>⚠ No se detectó podman/docker:</strong>
                 usa el modo Java directo o instala podman. Los servidores en contenedor no podrán arrancar.
             </div>
             <!-- VISTA: CONEXIÓN -->
             <div id="view-connection" class="view-section active">
-                <div class="hero">
-                    <h1 id="conn-title">Modo Local</h1>
-                    <p id="conn-subtitle">Inicia el agente en tu propia máquina.</p>
+                <div class="conn-card">
+                    <header class="conn-header">
+                        <h1 id="conn-title">Modo Local</h1>
+                        <p id="conn-subtitle">Inicia el agente en tu propia máquina.</p>
+                    </header>
 
-                    <div id="local-setup" style="margin-top: 20px;">
-                        <button id="btn-pick-folder" title="Elige la carpeta donde se guardarán tus servidores" class="secondary-btn">📂 Elegir Carpeta de Servidores</button>
-                        <p id="folder-path" style="font-family: monospace; color: #a6e3a1; margin: 10px 0;">Ninguna
-                            seleccionada</p>
-                        <button id="btn-start-local" class="primary-btn" disabled>Iniciar y Conectar</button>
+                    <div id="conn-state" class="conn-state" role="status" aria-live="polite" data-state="idle">
+                        <span class="conn-dot" aria-hidden="true"></span>
+                        <div class="conn-state-text">
+                            <strong id="conn-state-label">Desconectado</strong>
+                            <p id="conn-state-hint">Elige un modo y conéctate a tu agente.</p>
+                        </div>
+                        <button id="btn-reconnect" class="secondary-btn conn-btn conn-btn-secondary hidden">↻ Reconectar</button>
                     </div>
 
-                    <div id="remote-setup" class="hidden" style="margin-top: 20px;">
-                        <input type="text" id="input-url" aria-label="Dirección del agente remoto" placeholder="ws://tuvps:8080/ws?token=TU_TOKEN"
-                            style="width: 300px; padding: 10px; border-radius: 5px; border: none;">
-                        <button id="btn-connect-remote" class="primary-btn">Conectar</button>
+                    <div id="local-setup" class="conn-panel">
+                        <p class="conn-label">Tus servidores se guardan en:</p>
+                        <p id="folder-path" class="conn-path" tabindex="0">Preparando carpeta…</p>
+                        <div class="conn-actions">
+                            <button id="btn-start-local" class="primary-btn conn-btn conn-btn-primary conn-btn-main" disabled>Iniciar y Conectar</button>
+                            <button id="btn-pick-folder" title="Usar otra carpeta para tus servidores" class="secondary-btn conn-btn conn-btn-secondary">📂 Cambiar carpeta</button>
+                            <button id="btn-default-folder" title="Volver a la carpeta Lumineria/servidores" class="secondary-btn conn-btn conn-btn-secondary">↺ Carpeta por defecto</button>
+                        </div>
                     </div>
+
+                    <div id="remote-setup" class="conn-panel hidden">
+                        <label class="conn-label" for="input-url">Dirección del agente remoto</label>
+                        <input type="text" id="input-url" class="conn-input" autocomplete="off" spellcheck="false"
+                            placeholder="ws://tuvps:8080/ws?token=TU_TOKEN">
+                        <div class="conn-actions">
+                            <button id="btn-connect-remote" class="primary-btn conn-btn conn-btn-primary conn-btn-main">Conectar</button>
+                        </div>
+                    </div>
+
+                    <section class="conn-recents" aria-labelledby="conn-recents-title">
+                        <h2 id="conn-recents-title">Conexiones recientes</h2>
+                        <ul id="conn-recents-list" class="recent-list"></ul>
+                    </section>
                 </div>
             </div>
 
             <!-- VISTA: PAPELERA -->
-            <div id="view-trash" class="view-section hidden">
+            <div id="view-trash" class="view-section hidden" data-needs-connection>
                 <div class="hero">
                     <h1>Papelera</h1>
                     <p>Lo que borras se conserva 30 días aquí y puedes restaurarlo.</p>
@@ -96,7 +124,7 @@
             </div>
 
             <!-- VISTA: LISTA DE SERVIDORES (GRID) -->
-            <div id="view-grid" class="view-section hidden">
+            <div id="view-grid" class="view-section hidden" data-needs-connection>
                 <div class="hero">
                     <h1>Tus Servidores</h1>
                     <button id="btn-refresh-list" class="secondary-btn" style="margin-bottom: 15px;">↻ Actualizar
@@ -107,7 +135,7 @@
 
             <!-- VISTA: DETALLES DEL SERVIDOR -->
             <!-- VISTA: DETALLES DEL SERVIDOR -->
-            <div id="view-server-detail" class="view-section hidden">
+            <div id="view-server-detail" class="view-section hidden" data-needs-connection>
                 <div class="instance-header">
                     <button id="btn-back-grid" class="secondary-btn">← Volver</button>
                     <h1 id="detail-title">Nombre del Servidor</h1>
@@ -134,6 +162,7 @@
                         Plugins (Velocity)</button>
                     <button class="tab-btn" data-tab="tab-updates">Actualizaciones</button>
                     <button class="tab-btn" data-tab="tab-config">🗂️ Archivos</button>
+                    <button class="tab-btn server-only" id="tab-btn-backups" data-tab="tab-backups">💾 Copias</button>
                     <button id="btn-detail-delete" class="secondary-btn"
                         style="margin-left: auto; color: #f38ba8; border-color: #f38ba8;">🗑 Mover a la papelera</button>
                 </div>
@@ -463,6 +492,20 @@
                                 style="height: 300px; font-size: 0.85em; color: #a6e3a1; overflow-y: auto; white-space: pre-wrap;">
                                 Esperando actualizaciones...</div>
                         </div>
+                    </div>
+
+                    <div id="tab-backups" class="tab-pane hidden">
+                        <section class="backups-card">
+                            <h3>Copias del mundo</h3>
+                            <p id="backups-hint" class="backups-hint" role="status"></p>
+                            <div class="backups-create">
+                                <input type="text" id="backup-name-input" maxlength="64"
+                                    aria-label="Nombre de la copia" placeholder="Nombre de la copia">
+                                <button id="btn-backup-create" class="primary-btn">Crear copia</button>
+                                <button id="btn-backups-refresh" class="secondary-btn">↻ Actualizar</button>
+                            </div>
+                            <ul id="backups-list" class="backups-list"></ul>
+                        </section>
                     </div>
 
                     <div id="tab-config" class="tab-pane hidden">

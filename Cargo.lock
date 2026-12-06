@@ -29,6 +29,7 @@ dependencies = [
  "axum-server",
  "base64 0.23.1",
  "clap",
+ "flate2",
  "futures-util",
  "image",
  "lumineria-common",
@@ -39,7 +40,9 @@ dependencies = [
  "rustls-acme",
  "serde",
  "serde_json",
+ "sha1 0.11.0",
  "sha2",
+ "tar",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
@@ -48,6 +51,7 @@ dependencies = [
  "tower-http",
  "tracing",
  "tracing-subscriber",
+ "zip",
 ]
 
 [[package]]
@@ -920,7 +924,9 @@ name = "client"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "base64 0.23.1",
  "futures-util",
+ "keyring",
  "lumineria-common",
  "protocol",
  "rand 0.8.8",
@@ -931,6 +937,7 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-dialog",
  "tauri-plugin-shell",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "tokio-tungstenite 0.30.0",

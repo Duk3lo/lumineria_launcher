@@ -2,6 +2,7 @@
 //! publicación.
 
 mod init;
+mod jar_links;
 mod listing;
 mod mods;
 mod publish;

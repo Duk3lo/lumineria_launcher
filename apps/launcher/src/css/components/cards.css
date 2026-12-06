@@ -69,13 +69,13 @@
 
 .profile-card:hover {
     transform: translateY(-4px);
-    border-color: rgba(192, 132, 252, 0.5);
-    box-shadow: 0 15px 30px rgba(192, 132, 252, 0.25);
+    border-color: color-mix(in srgb, var(--primary-glow) 50%, transparent);
+    box-shadow: 0 15px 30px color-mix(in srgb, var(--primary-glow) 25%, transparent);
 }
 
 .profile-card.selected {
     border-color: var(--primary-glow);
-    box-shadow: 0 0 25px rgba(192, 132, 252, 0.5);
+    box-shadow: 0 0 25px color-mix(in srgb, var(--primary-glow) 50%, transparent);
 }
 
 .profile-content {
@@ -169,7 +169,7 @@ button.play-btn-card.btn-kill {
 
 button.play-btn-card {
     flex: 1;
-    background: linear-gradient(45deg, #7c3aed, #db2777);
+    background: linear-gradient(45deg, var(--brand-violet), var(--brand-pink));
     color: white;
     border: none;
     padding: 10px 12px;
@@ -177,7 +177,7 @@ button.play-btn-card {
     font-weight: 800;
     letter-spacing: 1.5px;
     text-transform: uppercase;
-    box-shadow: 0 0 15px rgba(124, 58, 237, 0.35);
+    box-shadow: 0 0 15px color-mix(in srgb, var(--brand-violet) 35%, transparent);
     border-radius: 10px 0 0 10px;
 }
 
@@ -198,7 +198,7 @@ button.play-btn-card:disabled {
 
 button.play-dropdown-toggle {
     width: 36px;
-    background: rgba(124, 58, 237, 0.5);
+    background: color-mix(in srgb, var(--brand-violet) 50%, transparent);
     color: white;
     border: none;
     border-left: 1px solid rgba(255, 255, 255, 0.15);
@@ -209,7 +209,7 @@ button.play-dropdown-toggle {
 }
 
 button.play-dropdown-toggle:hover {
-    background: rgba(219, 39, 119, 0.6);
+    background: color-mix(in srgb, var(--brand-pink) 60%, transparent);
 }
 
 .card-dropdown-menu {
@@ -331,7 +331,7 @@ button.play-dropdown-toggle .icon { width: 18px; height: 18px; }
 .section-title {
     grid-column: 1 / -1; margin: 30px 0 15px 0; font-size: 1.1rem; color: var(--primary-glow);
     border-left: 4px solid var(--primary-glow); padding: 5px 0 5px 15px;
-    background: rgba(192, 132, 252, 0.05); border-radius: 0 8px 8px 0;
+    background: color-mix(in srgb, var(--primary-glow) 5%, transparent); border-radius: 0 8px 8px 0;
 }
 @media (prefers-reduced-motion: reduce) {
     .main-crystal-overlay, .skeleton-card { animation: none; }

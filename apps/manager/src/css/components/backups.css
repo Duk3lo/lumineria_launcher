@@ -1,0 +1,64 @@
+.backups-card {
+    background: #313244;
+    border-radius: 8px;
+    padding: 20px;
+}
+
+.backups-card h3 {
+    margin-bottom: 6px;
+    color: #89b4fa;
+}
+
+.backups-hint {
+    color: #a6adc8;
+    font-size: 0.85em;
+}
+
+.backups-create {
+    display: flex;
+    gap: 10px;
+}
+
+.backups-create input {
+    flex: 1;
+    padding: 8px;
+    background: #1e1e2e;
+    color: #cdd6f4;
+    border: 1px solid #45475a;
+    border-radius: 4px;
+}
+
+.backups-list {
+    list-style: none;
+    margin: 15px 0 0;
+    padding: 0;
+}
+
+.backups-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: #1e1e2e;
+    border-radius: 6px;
+    padding: 10px 12px;
+    margin-bottom: 8px;
+}
+
+.backups-info {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.backups-info span,
+.backups-empty {
+    color: #a6adc8;
+    font-size: 0.8em;
+}
+
+.backups-row .backups-delete {
+    color: #f38ba8;
+    border-color: #f38ba8;
+}

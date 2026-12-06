@@ -81,6 +81,11 @@ export async function uploadMod(id, filename, dataBase64, folder, scope = "packw
     updateStatus("Subiendo archivo...", "#f9e2af");
     await invoke('upload_mod_packwiz', { id, filename, dataBase64, folder, scope });
 }
+// `paths` vienen del evento de arrastre: el backend solo lee esas rutas.
+export async function uploadDroppedJars(id, paths, folder) {
+    updateStatus("Subiendo .jar arrastrados...", "#f9e2af");
+    await invoke('upload_dropped_jars', { id, paths, folder });
+}
 export async function publishModpack(id, packKey, image = null, featured = null, server = null) {
     updateStatus("Publicando en VPS...", "#f9e2af");
     await invoke('publish_packwiz', { id, packKey, image, featured, server });
@@ -189,6 +194,22 @@ export async function emptyTrash() {
 }
 export async function deleteTrashItem(id) {
     await invoke('delete_trash_item', { id });
+}
+
+export async function listBackups(id) {
+    await invoke('list_backups', { id });
+}
+export async function createBackup(id, name) {
+    updateStatus("Creando copia del mundo...", "#f9e2af");
+    await invoke('create_backup', { id, name });
+}
+export async function restoreBackup(id, name) {
+    updateStatus("Restaurando el mundo...", "#f9e2af");
+    await invoke('restore_backup', { id, name });
+}
+export async function deleteBackup(id, name) {
+    updateStatus("Moviendo copia a la papelera...", "#f9e2af");
+    await invoke('delete_backup', { id, name });
 }
 
 window.sendAction = sendAction;

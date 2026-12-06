@@ -2,11 +2,17 @@ use crate::error::ManagerError;
 use futures_util::{SinkExt, StreamExt};
 use protocol::{ClientRequest, ServerEvent, PROTOCOL_VERSION};
 use tauri::{AppHandle, Emitter};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 use tokio_tungstenite::tungstenite::Message;
+
+/// Evento que avisa a la interfaz de que el agente cerró la conexión por su cuenta.
+pub const CONNECTION_LOST_EVENT: &str = "agent-connection-lost";
 
 pub struct AgentConnection {
     tx: mpsc::UnboundedSender<ClientRequest>,
+    /// Al soltarse la conexión se para la tarea lectora sin avisar: un reemplazo
+    /// o un cierre pedido por la app no es una caída.
+    _closed: oneshot::Sender<()>,
 }
 
 impl AgentConnection {
@@ -97,17 +103,32 @@ pub async fn connect(app: AppHandle, url: String) -> Result<AgentConnection, Con
         }
     });
 
+    let (closed_tx, mut closed_rx) = oneshot::channel::<()>();
     tokio::spawn(async move {
-        while let Some(Ok(msg)) = read.next().await {
-            let Message::Text(text) = msg else { continue };
-            let Ok(event) = serde_json::from_str::<ServerEvent>(text.as_str()) else {
-                continue;
-            };
-            let _ = app.emit("server-event", event);
+        loop {
+            tokio::select! {
+                biased;
+                _ = &mut closed_rx => return,
+                msg = read.next() => match msg {
+                    Some(Ok(Message::Text(text))) => {
+                        if let Ok(event) = serde_json::from_str::<ServerEvent>(text.as_str()) {
+                            let _ = app.emit("server-event", event);
+                        }
+                    }
+                    Some(Ok(_)) => {}
+                    Some(Err(_)) | None => {
+                        let _ = app.emit(CONNECTION_LOST_EVENT, ());
+                        return;
+                    }
+                },
+            }
         }
     });
 
-    Ok(AgentConnection { tx })
+    Ok(AgentConnection {
+        tx,
+        _closed: closed_tx,
+    })
 }
 
 #[cfg(test)]

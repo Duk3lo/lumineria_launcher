@@ -1,13 +1,16 @@
 mod api;
+mod backups;
 mod docker;
 mod error;
 mod installer;
+mod jar_check;
 mod own_mods;
 mod public_server;
 mod publisher;
 mod runtime;
 mod system;
 mod trash;
+mod users;
 mod validation;
 
 use crate::api::utils::{expand_tilde, normalize_base_url};
@@ -26,10 +29,31 @@ struct Cli {
     command: Command,
 }
 
+#[derive(Subcommand)]
+enum UserCommand {
+    /// Crea una persona y muestra su clave (solo esta vez).
+    Add {
+        name: String,
+    },
+    /// Revoca la clave de una persona.
+    Remove {
+        name: String,
+    },
+    List,
+}
+
 // Se construye una sola vez al arrancar: el tamaño da igual.
 #[allow(clippy::large_enum_variant)]
 #[derive(Subcommand)]
 enum Command {
+    /// Claves personales para compartir este agente con gente de confianza.
+    User {
+        /// Carpeta del agente (la misma que en `serve`).
+        #[arg(long, default_value = ".")]
+        root: PathBuf,
+        #[command(subcommand)]
+        action: UserCommand,
+    },
     CheckDeps {
         #[arg(long)]
         install: bool,
@@ -119,6 +143,25 @@ async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
 
     match cli.command {
+        Command::User { root, action } => {
+            let root = root.canonicalize()?;
+            match action {
+                UserCommand::Add { name } => {
+                    let token = users::add(&root, &name, generate_token())?;
+                    println!("Clave de {name} (guárdala, no se vuelve a mostrar):\n{token}");
+                }
+                UserCommand::Remove { name } => {
+                    users::remove(&root, &name)?;
+                    println!("Clave de {name} revocada.");
+                }
+                UserCommand::List => {
+                    for name in users::names(&root)? {
+                        println!("{name}");
+                    }
+                }
+            }
+        }
+
         Command::CheckDeps { install, root } => {
             system::packwiz::init(&root.canonicalize()?);
             system::deps::check_and_maybe_install(install).await?
@@ -195,7 +238,9 @@ async fn main() -> anyhow::Result<()> {
             let control = api::ws::serve(root, bind, publish_target, domain, token, web_root);
             let serving = async {
                 match public_server {
-                    Some(config) => tokio::try_join!(control, public_server::serve(config)).map(|_| ()),
+                    Some(config) => {
+                        tokio::try_join!(control, public_server::serve(config)).map(|_| ())
+                    }
                     None => control.await,
                 }
             };

@@ -17,6 +17,8 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 anyhow = { workspace = true }
 thiserror = { workspace = true }
+tar = { workspace = true }
+flate2 = { workspace = true }
 tracing = "0.1"
 tracing-subscriber = "0.3"
 clap = { version = "=4.6.4", features = ["derive"] }
@@ -24,8 +26,11 @@ reqwest = { workspace = true, features = ["stream"] }
 base64 = "0.23.0"
 rand = "0.8"
 image = "0.25"
+sha1 = { workspace = true }
 sha2 = { workspace = true }
+tempfile = { workspace = true }
 toml = { workspace = true }
+zip = { workspace = true }
 percent-encoding = "2"
 tower-http = { version = "0.6", features = ["fs", "timeout"] }
 tower = { version = "0.5", features = ["limit", "util"] }
@@ -33,4 +38,3 @@ rustls-acme = { version = "0.15", features = ["axum"] }
 axum-server = "0.8"
 
 [dev-dependencies]
-tempfile = { workspace = true }

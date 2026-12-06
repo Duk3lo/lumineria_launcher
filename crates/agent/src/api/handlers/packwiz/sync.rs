@@ -1,4 +1,4 @@
-use super::init::ensure_packwiz_initialized;
+use super::init::ensure_packwiz_ready;
 use super::listing::remove_client_only_files;
 use crate::api::state::AppState;
 use crate::installer::installer;
@@ -62,22 +62,10 @@ pub(crate) async fn sync_to_server(
                     .into(),
         });
 
-        let packwiz_bin = match packwiz::ensure().await {
-            Ok(bin) => bin,
-            Err(e) => {
-                let _ = tx_clone.send(ServerEvent::Error {
-                    message: e.to_string(),
-                });
-                return;
-            }
-        };
-        if let Err(e) =
-            ensure_packwiz_initialized(&dest_dir, &pack_dir, &packwiz_bin, &id, &tx_clone).await
+        if ensure_packwiz_ready(&dest_dir, &pack_dir, &id, &tx_clone)
+            .await
+            .is_none()
         {
-            let _ = tx_clone.send(ServerEvent::PackwizLog {
-                id: id.clone(),
-                line: format!("❌ {}", e),
-            });
             return;
         }
 

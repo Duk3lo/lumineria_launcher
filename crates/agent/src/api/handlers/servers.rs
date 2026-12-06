@@ -71,6 +71,34 @@ async fn read_server_type(root: &std::path::Path, id: &str) -> Option<String> {
     EnvFile::parse(&data).get("SERVER_TYPE").map(str::to_string)
 }
 
+/// Antes de arrancar o reiniciar: ajusta `velocity.toml` y sincroniza los
+/// plugins si el tipo de servidor los descarga directamente. `verbo` completa
+/// el aviso de error ("arrancar", "reiniciar").
+async fn prepare_before_run(
+    root: &std::path::Path,
+    id: &str,
+    tx: &mpsc::UnboundedSender<ServerEvent>,
+    verbo: &str,
+) {
+    let Some(server_type) = read_server_type(root, id).await else {
+        return;
+    };
+    if server_type == "velocity" {
+        patch_velocity_config(root, id, tx).await;
+    }
+    if crate::installer::plugin_downloader::uses_direct_plugins(&server_type) {
+        let dest_dir = root.join(id);
+        if let Err(e) =
+            crate::installer::plugin_downloader::sync_plugins(&server_type, &dest_dir, id, tx).await
+        {
+            let _ = tx.send(ServerEvent::PackwizLog {
+                id: id.to_string(),
+                line: format!("⚠️ No pude sincronizar plugins antes de {verbo}: {e}"),
+            });
+        }
+    }
+}
+
 pub(crate) async fn start_server(
     state: &AppState,
     tx: &mpsc::UnboundedSender<ServerEvent>,
@@ -79,27 +107,7 @@ pub(crate) async fn start_server(
     let tx = tx.clone();
     let root = state.root.clone();
     tokio::spawn(async move {
-        if let Some(server_type) = read_server_type(&root, &id).await {
-            if server_type == "velocity" {
-                patch_velocity_config(&root, &id, &tx).await;
-            }
-            if crate::installer::plugin_downloader::uses_direct_plugins(&server_type) {
-                let dest_dir = root.join(&id);
-                if let Err(e) = crate::installer::plugin_downloader::sync_plugins(
-                    &server_type,
-                    &dest_dir,
-                    &id,
-                    &tx,
-                )
-                .await
-                {
-                    let _ = tx.send(ServerEvent::PackwizLog {
-                        id: id.clone(),
-                        line: format!("⚠️ No pude sincronizar plugins antes de arrancar: {e}"),
-                    });
-                }
-            }
-        }
+        prepare_before_run(&root, &id, &tx, "arrancar").await;
         run_action(&tx, &id, runtime::start(&id).await);
     });
 }
@@ -112,27 +120,7 @@ pub(crate) async fn restart_server(
     let tx = tx.clone();
     let root = state.root.clone();
     tokio::spawn(async move {
-        if let Some(server_type) = read_server_type(&root, &id).await {
-            if server_type == "velocity" {
-                patch_velocity_config(&root, &id, &tx).await;
-            }
-            if crate::installer::plugin_downloader::uses_direct_plugins(&server_type) {
-                let dest_dir = root.join(&id);
-                if let Err(e) = crate::installer::plugin_downloader::sync_plugins(
-                    &server_type,
-                    &dest_dir,
-                    &id,
-                    &tx,
-                )
-                .await
-                {
-                    let _ = tx.send(ServerEvent::PackwizLog {
-                        id: id.clone(),
-                        line: format!("⚠️ No pude sincronizar plugins antes de reiniciar: {e}"),
-                    });
-                }
-            }
-        }
+        prepare_before_run(&root, &id, &tx, "reiniciar").await;
         run_action(&tx, &id, runtime::restart(&id).await);
     });
 }

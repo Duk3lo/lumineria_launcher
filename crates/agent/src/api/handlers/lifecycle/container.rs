@@ -1,8 +1,8 @@
+use super::{env_value, read_server_env};
 use crate::api::state::AppState;
 use crate::runtime::{self, ServerRuntime};
 use protocol::ServerEvent;
 use std::collections::HashMap;
-use tokio::fs;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
@@ -15,41 +15,16 @@ pub(crate) async fn recreate_container(
     let root_clone = state.root.clone();
     tokio::spawn(async move {
         let dest_dir = root_clone.join(&id);
-        let env_path = dest_dir.join("server.env");
 
-        let env_data = match fs::read_to_string(&env_path).await {
-            Ok(d) => d,
-            Err(_) => {
-                let _ = tx_clone.send(ServerEvent::Error {
-                    message: "No encontré la configuración.".into(),
-                });
-                return;
-            }
+        let Some(env_data) = read_server_env(&root_clone, &id).await else {
+            let _ = tx_clone.send(ServerEvent::Error {
+                message: "No encontré la configuración.".into(),
+            });
+            return;
         };
 
-        let mut server_type = "paper".to_string();
-        let mut mc_version = "latest".to_string();
-
-        for line in env_data.lines() {
-            if line.starts_with("SERVER_TYPE=") {
-                server_type = line
-                    .split('=')
-                    .nth(1)
-                    .unwrap_or("paper")
-                    .replace('"', "")
-                    .trim()
-                    .to_string();
-            }
-            if line.starts_with("MC_VERSION=") {
-                mc_version = line
-                    .split('=')
-                    .nth(1)
-                    .unwrap_or("latest")
-                    .replace('"', "")
-                    .trim()
-                    .to_string();
-            }
-        }
+        let server_type = env_value(&env_data, "SERVER_TYPE").unwrap_or_else(|| "paper".into());
+        let mc_version = env_value(&env_data, "MC_VERSION").unwrap_or_else(|| "latest".into());
 
         if !dest_dir.join("start.sh").exists() {
             let _ = tx_clone.send(ServerEvent::Error {
@@ -78,6 +53,14 @@ pub(crate) async fn delete_server(
     log_tasks: &mut HashMap<String, JoinHandle<()>>,
     id: String,
 ) {
+    // No se mueve la carpeta mientras se copian o restauran mundos.
+    let worlds = match runtime::worlds_in_use() {
+        Ok(guard) => guard,
+        Err(e) => {
+            let _ = tx.send(e.to_event(&format!("{id}: ")));
+            return;
+        }
+    };
     if let Some(handle) = log_tasks.remove(&id) {
         handle.abort();
     }
@@ -85,6 +68,7 @@ pub(crate) async fn delete_server(
     let tx_clone = tx.clone();
     let root_clone = state.root.clone();
     tokio::spawn(async move {
+        let _worlds = worlds;
         // Se detiene y se quita el contenedor/proceso; los datos van a la papelera.
         match runtime::for_server(&id).await {
             Ok(runtime) => {

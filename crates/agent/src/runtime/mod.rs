@@ -8,7 +8,7 @@ use protocol::{RuntimeKind, ServerEvent, ServerStatus};
 use std::path::{Path, PathBuf};
 use std::process::Output;
 use std::sync::OnceLock;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 pub(crate) use container::{ContainerEngine, ContainerRuntime};
 pub(crate) use process::ProcessRuntime;
@@ -271,7 +271,30 @@ pub(crate) fn require(kind: RuntimeKind) -> Result<(), RuntimeError> {
     }
 }
 
+/// Arrancar (o quitar) un servidor toma la lectura; copiar o restaurar mundos,
+/// la escritura. Así ningún servidor arranca mientras se tocan sus archivos.
+static WORLDS: RwLock<()> = RwLock::const_new(());
+
+/// Reserva los mundos para una copia o restauración.
+pub(crate) fn lock_worlds() -> Result<RwLockWriteGuard<'static, ()>, RuntimeError> {
+    WORLDS.try_write().map_err(|_| {
+        RuntimeError::Other(
+            "hay un servidor arrancando u otra copia en curso: espera a que termine".into(),
+        )
+    })
+}
+
+/// Garantiza que no hay copias ni restauraciones mientras viva el guard.
+pub(crate) fn worlds_in_use() -> Result<RwLockReadGuard<'static, ()>, RuntimeError> {
+    WORLDS.try_read().map_err(|_| {
+        RuntimeError::Other(
+            "hay una copia o restauración de mundo en curso: espera a que termine".into(),
+        )
+    })
+}
+
 pub(crate) async fn start(id: &str) -> Result<(), RuntimeError> {
+    let _worlds = worlds_in_use()?;
     for_server(id).await?.start(id).await
 }
 
@@ -280,6 +303,7 @@ pub(crate) async fn stop(id: &str) -> Result<(), RuntimeError> {
 }
 
 pub(crate) async fn restart(id: &str) -> Result<(), RuntimeError> {
+    let _worlds = worlds_in_use()?;
     for_server(id).await?.restart(id).await
 }
 
@@ -317,6 +341,7 @@ pub(crate) fn container() -> Result<Runtime, RuntimeError> {
 /// Scripts del stack (`start-podman.sh`...): solo tienen sentido con contenedores.
 pub(crate) async fn run_stack_script(script: &str) -> Result<(), RuntimeError> {
     container()?;
+    let _worlds = worlds_in_use()?;
     let root = RUNTIMES.get().map(|r| r.root.clone()).unwrap_or_default();
     ContainerRuntime::run_stack_script(&root, script).await
 }
@@ -368,10 +393,27 @@ mod tests {
     #[test]
     fn runtime_kind_is_read_from_server_env() {
         assert_eq!(kind_from_env("RUNTIME=\"process\"\n"), RuntimeKind::Process);
-        assert_eq!(kind_from_env("RUNTIME=\"container\"\n"), RuntimeKind::Container);
+        assert_eq!(
+            kind_from_env("RUNTIME=\"container\"\n"),
+            RuntimeKind::Container
+        );
         // Servidores anteriores a esta clave.
-        assert_eq!(kind_from_env("SERVER_TYPE=\"paper\"\n"), RuntimeKind::Container);
+        assert_eq!(
+            kind_from_env("SERVER_TYPE=\"paper\"\n"),
+            RuntimeKind::Container
+        );
         assert_eq!(kind_from_env(""), RuntimeKind::Container);
+    }
+
+    #[tokio::test]
+    async fn nothing_starts_while_worlds_are_locked() {
+        let lock = lock_worlds().unwrap();
+        for result in [start("srv").await, restart("srv").await] {
+            assert!(result.unwrap_err().to_string().contains("restauración"));
+        }
+        assert!(lock_worlds().is_err());
+        drop(lock);
+        assert!(lock_worlds().is_ok());
     }
 
     #[test]

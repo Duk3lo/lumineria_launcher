@@ -1,4 +1,4 @@
-use super::handlers::handle_request;
+use super::handlers::{change_label, handle_request, request_server_id};
 use super::state::AppState;
 use crate::publisher::PublishTarget;
 use crate::system::packwiz::{self, InstallState};
@@ -16,8 +16,9 @@ use futures_util::{SinkExt, StreamExt};
 use protocol::{ClientRequest, ServerEvent, PROTOCOL_VERSION};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
-use tokio::sync::{mpsc, watch, Mutex, RwLock};
+use tokio::sync::{broadcast, mpsc, watch, Mutex, RwLock};
 use tokio::task::JoinHandle;
 
 pub async fn serve(
@@ -40,6 +41,7 @@ pub async fn serve(
         domain: Arc::new(RwLock::new(domain)),
         token: Arc::new(token),
         busy: Arc::new(Mutex::new(HashSet::new())),
+        activity: broadcast::channel(64).0,
     };
     tokio::spawn(crate::trash::purge_loop(state.root.as_ref().clone()));
     let app = Router::new()
@@ -62,18 +64,48 @@ async fn ws_handler(
     let provided = bearer_token(&headers)
         .or_else(|| params.get("token").map(String::as_str))
         .unwrap_or("");
-    if !token_matches(provided, &state.token) {
+    let Some(identity) = authenticate(provided, &state) else {
         return (
             axum::http::StatusCode::UNAUTHORIZED,
             "token inválido o ausente",
         )
             .into_response();
-    }
+    };
 
     ws.max_message_size(64 * 1024 * 1024)
         .max_frame_size(64 * 1024 * 1024)
-        .on_upgrade(move |socket| handle_socket(socket, state))
+        .on_upgrade(move |socket| handle_socket(socket, state, identity))
         .into_response()
+}
+
+/// Quién está al otro lado de una conexión.
+struct Identity {
+    name: String,
+    /// Clave personal; `None` para el token principal del agente.
+    key: Option<String>,
+}
+
+impl Identity {
+    /// `false` en cuanto se revoca la clave personal.
+    fn still_allowed(&self, root: &std::path::Path) -> bool {
+        self.key
+            .as_deref()
+            .is_none_or(|key| crate::users::find(root, key).is_some())
+    }
+}
+
+fn authenticate(provided: &str, state: &AppState) -> Option<Identity> {
+    if token_matches(provided, &state.token) {
+        return Some(Identity {
+            name: "admin".into(),
+            key: None,
+        });
+    }
+    let name = crate::users::find(&state.root, provided)?;
+    Some(Identity {
+        name,
+        key: Some(provided.to_string()),
+    })
 }
 
 fn bearer_token(headers: &axum::http::HeaderMap) -> Option<&str> {
@@ -152,7 +184,9 @@ async fn handshake(
     sink.send(Message::Text(json.into())).await.is_ok() && accepted
 }
 
-async fn handle_socket(socket: WebSocket, state: AppState) {
+async fn handle_socket(socket: WebSocket, state: AppState, identity: Identity) {
+    static NEXT_CONNECTION: AtomicU64 = AtomicU64::new(0);
+    let connection = NEXT_CONNECTION.fetch_add(1, Ordering::Relaxed);
     let (mut sink, mut stream) = socket.split();
     if !handshake(&mut sink, &mut stream).await {
         let _ = sink.close().await;
@@ -190,10 +224,32 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
 
     let install_task = tokio::spawn(forward_install_state(packwiz::subscribe(), tx.clone()));
 
-    let mut log_tasks: HashMap<String, JoinHandle<()>> = HashMap::new();
+    let activity_task = tokio::spawn(forward_activity(
+        state.activity.subscribe(),
+        connection,
+        tx.clone(),
+    ));
 
-    while let Some(Ok(msg)) = stream.next().await {
+    let mut log_tasks: HashMap<String, JoinHandle<()>> = HashMap::new();
+    let mut access_check = tokio::time::interval(std::time::Duration::from_secs(4));
+
+    loop {
+        // Se comprueba también sin peticiones: una clave revocada deja de
+        // recibir datos en pocos segundos.
+        let msg = tokio::select! {
+            msg = stream.next() => msg,
+            _ = access_check.tick() => {
+                if identity.still_allowed(&state.root) {
+                    continue;
+                }
+                break;
+            }
+        };
+        let Some(Ok(msg)) = msg else { break };
         let Message::Text(text) = msg else { continue };
+        if !identity.still_allowed(&state.root) {
+            break;
+        }
         let request: ClientRequest = match serde_json::from_str(&text) {
             Ok(r) => r,
             Err(e) => {
@@ -203,6 +259,10 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
                 continue;
             }
         };
+        if let Some(event) = activity_event(&identity.name, &request) {
+            // Falla solo si no hay nadie más escuchando.
+            let _ = state.activity.send((connection, event));
+        }
         handle_request(request, &state, &tx, &mut log_tasks).await;
     }
 
@@ -211,7 +271,35 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
     }
     poll_task.abort();
     install_task.abort();
+    activity_task.abort();
     writer_task.abort();
+}
+
+fn activity_event(user: &str, request: &ClientRequest) -> Option<ServerEvent> {
+    Some(ServerEvent::Activity {
+        user: user.to_string(),
+        action: change_label(request)?.to_string(),
+        server: request_server_id(request).map(str::to_string),
+    })
+}
+
+/// Reenvía lo que piden las demás conexiones.
+async fn forward_activity(
+    mut activity: broadcast::Receiver<(u64, ServerEvent)>,
+    connection: u64,
+    tx: mpsc::UnboundedSender<ServerEvent>,
+) {
+    loop {
+        match activity.recv().await {
+            Ok((origin, event)) if origin != connection => {
+                if tx.send(event).is_err() {
+                    break;
+                }
+            }
+            Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
+            Err(broadcast::error::RecvError::Closed) => break,
+        }
+    }
 }
 
 /// Muestra en el manager la instalación de dependencias, también la que ya
@@ -304,11 +392,27 @@ mod tests {
         assert!(install_event(&InstallState::Idle, false).is_none());
         assert!(matches!(
             install_event(&InstallState::Ready, true),
-            Some(ServerEvent::InstallProgress { percentage: 100, .. })
+            Some(ServerEvent::InstallProgress {
+                percentage: 100,
+                ..
+            })
         ));
         assert!(matches!(
             install_event(&InstallState::Failed("x".into()), false),
             Some(ServerEvent::Error { .. })
+        ));
+    }
+
+    #[test]
+    fn only_changes_are_announced() {
+        assert!(activity_event("ana", &ClientRequest::ListServers).is_none());
+        let stop = ClientRequest::StopServer {
+            id: "survival".into(),
+        };
+        assert!(matches!(
+            activity_event("ana", &stop),
+            Some(ServerEvent::Activity { user, server: Some(server), .. })
+                if user == "ana" && server == "survival"
         ));
     }
 

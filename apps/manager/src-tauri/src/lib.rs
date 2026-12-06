@@ -2,7 +2,9 @@ mod commands;
 mod core;
 mod error;
 
+use core::dropped_jars;
 use core::state::AppState;
+use tauri::{DragDropEvent, Emitter, Manager, WindowEvent};
 use tokio::sync::Mutex;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -13,10 +15,26 @@ pub fn run() {
         .manage(AppState {
             connection: Mutex::new(None),
             local_agent: Mutex::new(None),
+            dropped_jars: std::sync::Mutex::new(Vec::new()),
+        })
+        // Tauri intercepta el arrastre desde el sistema: se recuerdan las rutas
+        // soltadas (para leerlas luego) y se avisa al frontend.
+        .on_window_event(|window, event| {
+            if let WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) = event {
+                dropped_jars::remember_drop(&window.state::<AppState>(), paths);
+                let shown: Vec<String> = paths
+                    .iter()
+                    .map(|path| path.to_string_lossy().into_owned())
+                    .collect();
+                if let Err(e) = window.emit(dropped_jars::DROP_EVENT, shown) {
+                    eprintln!("[arrastre] no pude avisar al frontend: {e}");
+                }
+            }
         })
         .invoke_handler(tauri::generate_handler![
             // --- Connection / Local Agent ---
             commands::connection::pick_folder,
+            commands::connection::default_server_folder,
             commands::connection::start_local_agent,
             commands::connection::connect_agent,
             commands::connection::load_last_connection,
@@ -39,6 +57,7 @@ pub fn run() {
             commands::servers::add_mod_packwiz,
             commands::servers::remove_mod_packwiz,
             commands::servers::upload_mod_packwiz,
+            commands::servers::upload_dropped_jars,
             commands::servers::publish_packwiz,
             commands::servers::unpublish_packwiz,
             commands::servers::list_packwiz_mods,
@@ -66,6 +85,11 @@ pub fn run() {
             commands::servers::restore_trash,
             commands::servers::empty_trash,
             commands::servers::delete_trash_item,
+            // --- Backups ---
+            commands::backups::list_backups,
+            commands::backups::create_backup,
+            commands::backups::restore_backup,
+            commands::backups::delete_backup,
             // --- Versions ---
             commands::versions::fetch_neoforge_versions,
             commands::versions::fetch_forge_versions,

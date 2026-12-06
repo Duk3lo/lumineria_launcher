@@ -52,6 +52,13 @@ export async function closeLogs() {
     pending = [];
 }
 
+// Olvida el servidor de logs sin avisar al agente. Para cuando la conexión ya no existe.
+export function forgetLogs() {
+    currentLogServerId = null;
+    lines = [];
+    pending = [];
+}
+
 export function initLogs() {
 
 }

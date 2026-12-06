@@ -1,8 +1,29 @@
 use super::super::state::AppState;
-use super::packwiz::refresh_or_warn;
 use super::super::utils::{base_dir_for_scope, resolve_in_server};
+use super::packwiz::refresh_or_warn;
 use protocol::ServerEvent;
+use std::path::PathBuf;
 use tokio::sync::mpsc;
+
+/// Resuelve `rel` dentro del servidor. Si la ruta no es válida, avisa al
+/// cliente y devuelve `None`.
+async fn resolve_or_report(
+    root: &std::path::Path,
+    id: &str,
+    scope: protocol::FileScope,
+    rel: &str,
+    tx: &mpsc::UnboundedSender<ServerEvent>,
+) -> Option<PathBuf> {
+    match resolve_in_server(root, id, scope, rel).await {
+        Ok(path) => Some(path),
+        Err(e) => {
+            let _ = tx.send(ServerEvent::Error {
+                message: e.to_string(),
+            });
+            None
+        }
+    }
+}
 
 pub(crate) async fn list_files(
     state: &AppState,
@@ -13,14 +34,8 @@ pub(crate) async fn list_files(
     let tx_clone = tx.clone();
     let root_clone = state.root.clone();
     tokio::spawn(async move {
-        let base = match resolve_in_server(&root_clone, &id, scope, "").await {
-            Ok(p) => p,
-            Err(e) => {
-                let _ = tx_clone.send(ServerEvent::Error {
-                    message: e.to_string(),
-                });
-                return;
-            }
+        let Some(base) = resolve_or_report(&root_clone, &id, scope, "", &tx_clone).await else {
+            return;
         };
         let mut files = crate::build_file_tree(&base, "").await;
 
@@ -43,14 +58,9 @@ pub(crate) async fn read_file(
     let tx_clone = tx.clone();
     let root_clone = state.root.clone();
     tokio::spawn(async move {
-        let file_path = match resolve_in_server(&root_clone, &id, scope, &path).await {
-            Ok(p) => p,
-            Err(e) => {
-                let _ = tx_clone.send(ServerEvent::Error {
-                    message: e.to_string(),
-                });
-                return;
-            }
+        let Some(file_path) = resolve_or_report(&root_clone, &id, scope, &path, &tx_clone).await
+        else {
+            return;
         };
         let content = tokio::fs::read_to_string(&file_path).await.ok();
         let _ = tx_clone.send(ServerEvent::FileContent {
@@ -73,14 +83,9 @@ pub(crate) async fn write_file(
     let tx_clone = tx.clone();
     let root_clone = state.root.clone();
     tokio::spawn(async move {
-        let file_path = match resolve_in_server(&root_clone, &id, scope, &path).await {
-            Ok(p) => p,
-            Err(e) => {
-                let _ = tx_clone.send(ServerEvent::Error {
-                    message: e.to_string(),
-                });
-                return;
-            }
+        let Some(file_path) = resolve_or_report(&root_clone, &id, scope, &path, &tx_clone).await
+        else {
+            return;
         };
         if tokio::fs::write(&file_path, content).await.is_ok() {
             let _ = tx_clone.send(ServerEvent::Ack {
@@ -106,14 +111,9 @@ pub(crate) async fn delete_file(
     let root_clone = state.root.clone();
     tokio::spawn(async move {
         let base = base_dir_for_scope(&root_clone, &id, scope);
-        let file_path = match resolve_in_server(&root_clone, &id, scope, &path).await {
-            Ok(p) => p,
-            Err(e) => {
-                let _ = tx_clone.send(ServerEvent::Error {
-                    message: e.to_string(),
-                });
-                return;
-            }
+        let Some(file_path) = resolve_or_report(&root_clone, &id, scope, &path, &tx_clone).await
+        else {
+            return;
         };
 
         if file_path == base || file_path == root_clone.join(&id) {
@@ -161,14 +161,9 @@ pub(crate) async fn create_directory(
     let tx_clone = tx.clone();
     let root_clone = state.root.clone();
     tokio::spawn(async move {
-        let dir_path = match resolve_in_server(&root_clone, &id, scope, &path).await {
-            Ok(p) => p,
-            Err(e) => {
-                let _ = tx_clone.send(ServerEvent::Error {
-                    message: e.to_string(),
-                });
-                return;
-            }
+        let Some(dir_path) = resolve_or_report(&root_clone, &id, scope, &path, &tx_clone).await
+        else {
+            return;
         };
 
         if let Err(e) = tokio::fs::create_dir_all(&dir_path).await {
@@ -197,23 +192,12 @@ pub(crate) async fn move_file(
     tokio::spawn(async move {
         let base = base_dir_for_scope(&root_clone, &id, scope);
 
-        let from_path = match resolve_in_server(&root_clone, &id, scope, &from).await {
-            Ok(p) => p,
-            Err(e) => {
-                let _ = tx_clone.send(ServerEvent::Error {
-                    message: e.to_string(),
-                });
-                return;
-            }
+        let Some(from_path) = resolve_or_report(&root_clone, &id, scope, &from, &tx_clone).await
+        else {
+            return;
         };
-        let to_path = match resolve_in_server(&root_clone, &id, scope, &to).await {
-            Ok(p) => p,
-            Err(e) => {
-                let _ = tx_clone.send(ServerEvent::Error {
-                    message: e.to_string(),
-                });
-                return;
-            }
+        let Some(to_path) = resolve_or_report(&root_clone, &id, scope, &to, &tx_clone).await else {
+            return;
         };
 
         if !from_path.exists() {

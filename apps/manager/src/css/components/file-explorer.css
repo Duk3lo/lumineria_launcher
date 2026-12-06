@@ -1,0 +1,214 @@
+/* Explorador de archivos de un servidor: migas, barra de herramientas, lista y menú contextual. */
+
+.fx-tree {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    font-size: 0.9em;
+}
+
+.fx-crumbs ol {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    gap: 2px;
+}
+
+.fx-crumbs li + li::before {
+    content: '›';
+    color: #6c7086;
+    padding: 0 2px;
+}
+
+.fx-crumb {
+    background: none;
+    color: #89b4fa;
+    font-weight: normal;
+    min-height: 36px;
+    padding: 6px 8px;
+}
+
+.fx-crumb[aria-current="location"] {
+    color: #a6e3a1;
+    font-weight: bold;
+}
+
+.fx-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+}
+
+.fx-up {
+    min-height: 36px;
+    padding: 6px 12px;
+}
+
+.fx-search {
+    flex: 1;
+    min-width: 140px;
+    min-height: 36px;
+    padding: 6px 10px;
+    background: #1e1e2e;
+    color: #cdd6f4;
+    border: 1px solid #45475a;
+    border-radius: 4px;
+}
+
+.fx-sort {
+    min-height: 36px;
+    padding: 6px 8px;
+    background: #1e1e2e;
+    color: #cdd6f4;
+    border: 1px solid #45475a;
+    border-radius: 4px;
+}
+
+.fx-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.fx-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    border-radius: 6px;
+}
+
+.fx-row-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 40px;
+    padding: 6px 8px;
+    background: transparent;
+    color: #cdd6f4;
+    font-weight: normal;
+    text-align: left;
+    border-radius: 6px;
+}
+
+.fx-row-main:hover {
+    background: rgba(69, 71, 90, 0.5);
+}
+
+.fx-row-main.is-selected {
+    background: rgba(203, 166, 247, 0.18);
+}
+
+.fx-row-main[data-isdir="true"] .fx-name {
+    color: #89b4fa;
+}
+
+.fx-row-main.is-drop,
+.fx-crumb.is-drop,
+.fx-up.is-drop {
+    outline: 2px dashed #a6e3a1;
+    outline-offset: 2px;
+}
+
+.fx-icon {
+    flex: none;
+    width: 1.4em;
+    text-align: center;
+}
+
+.fx-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.fx-path {
+    max-width: 40%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: #6c7086;
+    font-size: 0.8em;
+}
+
+.fx-kind {
+    flex: none;
+    color: #6c7086;
+    font-size: 0.8em;
+    white-space: nowrap;
+}
+
+.fx-actions {
+    display: flex;
+    flex: none;
+    gap: 2px;
+}
+
+.fx-action {
+    min-width: 36px;
+    min-height: 36px;
+    padding: 0;
+    background: transparent;
+    color: #cdd6f4;
+    font-weight: normal;
+    border-radius: 6px;
+}
+
+.fx-action:hover {
+    background: #45475a;
+}
+
+.fx-action.fx-danger:hover {
+    color: #f38ba8;
+}
+
+.fx-status {
+    margin: 0;
+    color: #6c7086;
+    text-align: center;
+}
+
+.fx-menu {
+    position: fixed;
+    z-index: 250;
+    min-width: 220px;
+    display: flex;
+    flex-direction: column;
+    padding: 4px;
+    background: #313244;
+    border: 1px solid #45475a;
+    border-radius: 8px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+
+.fx-menu button {
+    min-height: 40px;
+    padding: 8px 12px;
+    background: transparent;
+    color: #cdd6f4;
+    font-weight: normal;
+    text-align: left;
+    border-radius: 6px;
+}
+
+.fx-menu button:hover,
+.fx-menu button:focus-visible {
+    background: #45475a;
+}
+
+/* En pantallas táctiles, áreas más grandes para tocar sin fallar. */
+@media (pointer: coarse) {
+    .fx-row-main { min-height: 48px; }
+    .fx-action { min-width: 44px; min-height: 44px; }
+    .fx-crumb,
+    .fx-up,
+    .fx-search,
+    .fx-sort { min-height: 44px; }
+}

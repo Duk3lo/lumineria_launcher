@@ -1,5 +1,9 @@
+/* Estructura vertical: cabecera, área de contenido y barra inferior de destinos.
+   La barra y la cabecera son elementos de flujo (no fixed), así que el contenido
+   nunca queda tapado por ellas. */
 .launcher-container {
     display: flex;
+    flex-direction: column;
     height: 100%;
     background: url('../../assets/bg-galaxia.jpg') no-repeat center center;
     background-size: cover;
@@ -15,28 +19,14 @@
     pointer-events: none;
 }
 
-.sidebar {
-    width: 260px;
-    background: rgba(12, 12, 28, 0.88);
-    border-right: 1px solid var(--border-soft);
-    padding: 30px 20px;
-    z-index: 10;
-    display: flex;
-    flex-direction: column;
-}
-
-.sidebar-footer {
-    margin-top: auto;
-    padding-top: 20px;
-    border-top: 1px solid var(--border-soft);
-}
-
 .content {
     flex: 1;
     display: flex;
     flex-direction: column;
     gap: 24px;
-    padding: 40px 60px;
+    padding: 28px 32px;
+    padding-left: max(32px, env(safe-area-inset-left));
+    padding-right: max(32px, env(safe-area-inset-right));
     z-index: 5;
     min-height: 0;
     min-width: 0;

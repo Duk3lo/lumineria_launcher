@@ -1,38 +1,150 @@
-use super::init::{ensure_packwiz_initialized, refresh_or_warn};
+use super::init::{ensure_packwiz_initialized, ensure_packwiz_ready, refresh_or_warn};
+use super::jar_links::{self, JarFile, LinkOutcome};
 use crate::api::state::AppState;
+use crate::jar_check::{self, JarCheckError};
 use crate::own_mods;
 use crate::system::packwiz;
+use crate::validation;
+use percent_encoding::percent_decode_str;
 use protocol::ServerEvent;
+use std::path::Path;
 use tokio::sync::mpsc;
 
-pub(super) fn detect_add_source(query: &str) -> (&'static str, Option<String>) {
+/// De dónde viene lo que se quiere añadir al pack.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum AddSource {
+    CurseForge,
+    Modrinth,
+    /// Raíz de un repositorio de GitHub: `packwiz github add`.
+    GitHub,
+    /// Enlace directo a un `.jar`; `name` es el nombre seguro del mod.
+    DirectJar {
+        name: String,
+    },
+}
+
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub(super) enum AddSourceError {
+    #[error(
+        "Solo se admite la raíz de un repositorio de GitHub (github.com/dueño/repo) o un .jar de sus releases."
+    )]
+    GitHubNotRepo,
+    #[error(
+        "El enlace directo debe apuntar a un archivo .jar: una página web no se puede añadir como mod."
+    )]
+    NotJar,
+}
+
+pub(super) fn detect_add_source(query: &str) -> Result<AddSource, AddSourceError> {
     let q = query.trim();
     if q.contains("curseforge.com") {
-        return ("cf", None);
+        return Ok(AddSource::CurseForge);
     }
     if q.contains("modrinth.com") || q.contains("cdn.modrinth.com") {
-        return ("modrinth", None);
+        return Ok(AddSource::Modrinth);
     }
-    if q.starts_with("http://") || q.starts_with("https://") {
-        // Link directo que no es de Modrinth/CurseForge -> packwiz url add
-        let raw_name = q
-            .split('/')
-            .next_back()
-            .unwrap_or("archivo")
-            .split('?')
-            .next()
-            .unwrap_or("archivo")
-            .trim_end_matches(".jar")
-            .trim_end_matches(".zip")
-            .to_string();
-        let name = if raw_name.is_empty() {
-            "archivo".to_string()
-        } else {
-            raw_name
-        };
-        return ("url", Some(name));
+    if !(q.starts_with("http://") || q.starts_with("https://")) {
+        return Ok(AddSource::Modrinth);
     }
-    ("modrinth", None)
+
+    let without_query = q.split(['?', '#']).next().unwrap_or(q);
+    let last_segment = without_query.rsplit('/').next().unwrap_or_default();
+    let file = percent_decode_str(last_segment).decode_utf8_lossy();
+    if let Some(stem) = jar_stem(&file) {
+        return Ok(AddSource::DirectJar {
+            name: safe_name(stem),
+        });
+    }
+    if is_github_repo(without_query) {
+        return Ok(AddSource::GitHub);
+    }
+    if split_http_url(without_query).is_some_and(|(host, _)| host == "github.com") {
+        return Err(AddSourceError::GitHubNotRepo);
+    }
+    Err(AddSourceError::NotJar)
+}
+
+/// Separa `https://host/ruta` en host (en minúsculas, sin `www.`) y ruta.
+fn split_http_url(url: &str) -> Option<(String, &str)> {
+    let rest = url.split_once("://")?.1;
+    let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
+    let host = host.to_ascii_lowercase();
+    Some((host.strip_prefix("www.").unwrap_or(&host).to_string(), path))
+}
+
+/// `github.com/dueño/repo`, con o sin `.git` o `/` final: la raíz de un repo.
+fn is_github_repo(url: &str) -> bool {
+    split_http_url(url).is_some_and(|(host, path)| {
+        host == "github.com" && path.split('/').filter(|s| !s.is_empty()).count() == 2
+    })
+}
+
+/// Nombre del archivo sin la extensión `.jar` (sin distinguir mayúsculas).
+fn jar_stem(file: &str) -> Option<&str> {
+    let stem_len = file.len().checked_sub(".jar".len())?;
+    file.get(stem_len..)?
+        .eq_ignore_ascii_case(".jar")
+        .then(|| &file[..stem_len])
+}
+
+/// Nombre seguro para el mod: solo letras, números y `-_.+`, sin `..` ni
+/// puntos al principio o al final, así que nunca forma una ruta.
+fn safe_name(raw: &str) -> String {
+    let mut name: String = raw
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | '+') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    while name.contains("..") {
+        name = name.replace("..", ".");
+    }
+    let name = name.trim_matches('.');
+    if name.is_empty() {
+        "archivo".to_string()
+    } else {
+        name.to_string()
+    }
+}
+
+/// Descarga el `.jar` de un enlace directo para comprobarlo antes de añadirlo.
+async fn fetch_jar(url: &str) -> anyhow::Result<Vec<u8>> {
+    const MAX_JAR_BYTES: usize = 512 * 1024 * 1024;
+    let response = crate::api::utils::http_client()
+        .get(url)
+        .send()
+        .await?
+        .error_for_status()?;
+    let bytes = response.bytes().await?;
+    anyhow::ensure!(
+        bytes.len() <= MAX_JAR_BYTES,
+        "el archivo pesa más de 512 MB"
+    );
+    Ok(bytes.to_vec())
+}
+
+/// Un `.jar` del pack tiene que ser un mod del loader del servidor.
+async fn check_jar_for_pack(
+    dest_dir: &Path,
+    file: &str,
+    bytes: &[u8],
+) -> Result<(), JarCheckError> {
+    let pack = jar_check::pack_loader(dest_dir).await;
+    jar_check::check_mod_jar(file, bytes, pack)
+}
+
+/// Comprueba un enlace directo a `.jar` descargándolo antes de añadirlo.
+async fn check_direct_jar(url: &str, name: &str, dest_dir: &Path) -> Result<(), String> {
+    let bytes = fetch_jar(url)
+        .await
+        .map_err(|e| format!("No pude descargar '{name}' para comprobarlo: {e:#}"))?;
+    check_jar_for_pack(dest_dir, name, &bytes)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 pub(super) fn resolve_meta_folder(category: &str) -> Option<String> {
@@ -56,10 +168,8 @@ pub(crate) async fn add_mod(
     let tx_clone = tx.clone();
     let root_clone = state.root.clone();
     tokio::spawn(async move {
-        let dest_dir = root_clone.join(&id);
-        let pack_dir = dest_dir.join("packwiz");
-        let packwiz_bin = match packwiz::ensure().await {
-            Ok(bin) => bin,
+        let source = match detect_add_source(&query) {
+            Ok(source) => source,
             Err(e) => {
                 let _ = tx_clone.send(ServerEvent::Error {
                     message: e.to_string(),
@@ -67,24 +177,20 @@ pub(crate) async fn add_mod(
                 return;
             }
         };
-
-        if let Err(e) =
-            ensure_packwiz_initialized(&dest_dir, &pack_dir, &packwiz_bin, &id, &tx_clone).await
-        {
-            let _ = tx_clone.send(ServerEvent::PackwizLog {
-                id: id.clone(),
-                line: format!("❌ {}", e),
-            });
+        let dest_dir = root_clone.join(&id);
+        let pack_dir = dest_dir.join("packwiz");
+        let Some(packwiz_bin) = ensure_packwiz_ready(&dest_dir, &pack_dir, &id, &tx_clone).await
+        else {
             return;
-        }
+        };
 
-        let (source, url_name) = detect_add_source(&query);
         let meta_folder = resolve_meta_folder(&category);
 
-        let source_label = match source {
-            "cf" => "CurseForge",
-            "url" => "link directo",
-            _ => "Modrinth",
+        let source_label = match &source {
+            AddSource::CurseForge => "CurseForge",
+            AddSource::Modrinth => "Modrinth",
+            AddSource::GitHub => "GitHub",
+            AddSource::DirectJar { .. } => "link directo",
         };
         let _ = tx_clone.send(ServerEvent::PackwizLog {
             id: id.clone(),
@@ -94,12 +200,23 @@ pub(crate) async fn add_mod(
         let mut cmd = tokio::process::Command::new(&packwiz_bin);
         cmd.current_dir(&pack_dir);
 
-        if source == "url" {
-            cmd.arg("url").arg("add");
-            cmd.arg(url_name.as_deref().unwrap_or("archivo"));
-            cmd.arg(&query);
-        } else {
-            cmd.arg(source).arg("add").arg(&query);
+        match &source {
+            AddSource::CurseForge => {
+                cmd.args(["cf", "add"]).arg(&query);
+            }
+            AddSource::Modrinth => {
+                cmd.args(["modrinth", "add"]).arg(&query);
+            }
+            AddSource::GitHub => {
+                cmd.args(["github", "add"]).arg(&query);
+            }
+            AddSource::DirectJar { name } => {
+                if let Err(message) = check_direct_jar(&query, name, &dest_dir).await {
+                    let _ = tx_clone.send(ServerEvent::Error { message });
+                    return;
+                }
+                cmd.args(["url", "add"]).arg(name).arg(&query);
+            }
         }
         cmd.arg("-y");
         if let Some(folder) = &meta_folder {
@@ -145,7 +262,9 @@ pub(crate) async fn add_mod(
 
 /// Contenido de todos los `.pw.toml` del pack: `packwiz remove` los borra y
 /// así se pueden guardar en la papelera los que desaparezcan.
-async fn snapshot_pw_tomls(packwiz_dir: &std::path::Path) -> Vec<(std::path::PathBuf, Vec<u8>)> {
+pub(super) async fn snapshot_pw_tomls(
+    packwiz_dir: &std::path::Path,
+) -> Vec<(std::path::PathBuf, Vec<u8>)> {
     let mut found = Vec::new();
     let mut pending = vec![packwiz_dir.to_path_buf()];
     while let Some(dir) = pending.pop() {
@@ -311,29 +430,20 @@ pub(crate) async fn upload_mod(
         match STANDARD.decode(&data_base64) {
             Ok(bytes) => {
                 if scope == protocol::FileScope::Packwiz && filename_lower.ends_with(".jar") {
-                    let dest_dir = root_clone.join(&id);
-                    let ready = match packwiz::ensure().await {
-                        Ok(bin) => ensure_packwiz_initialized(&dest_dir, &base, &bin, &id, &tx_clone)
-                            .await
-                            .map_err(|e| e.to_string()),
-                        Err(e) => Err(e.to_string()),
-                    };
-                    if let Err(e) = ready {
+                    if let Err(e) = validation::validate_jar_filename(&filename) {
                         let _ = tx_clone.send(ServerEvent::Error {
-                            message: format!("❌ {e}"),
+                            message: e.to_string(),
                         });
                         return;
                     }
-                    upload_own_jar(
-                        &base,
-                        &target_dir,
-                        &id,
-                        &filename,
-                        &bytes,
-                        &domain,
-                        &tx_clone,
-                    )
-                    .await;
+                    let dest_dir = root_clone.join(&id);
+                    let target = JarTarget {
+                        id: &id,
+                        server_dir: &dest_dir,
+                        pack_dir: &base,
+                        target_dir: &target_dir,
+                    };
+                    add_jar_to_pack(&target, &filename, &bytes, &domain, &tx_clone).await;
                     return;
                 }
                 let file_path = target_dir.join(&filename);
@@ -423,6 +533,114 @@ pub(crate) async fn upload_mod(
     });
 }
 
+/// Carpetas donde cae un `.jar` subido: el servidor, el pack y la carpeta destino.
+pub(super) struct JarTarget<'a> {
+    pub id: &'a str,
+    pub server_dir: &'a Path,
+    pub pack_dir: &'a Path,
+    pub target_dir: &'a Path,
+}
+
+/// Serializa las subidas de jars: cada una toca el índice del pack.
+static JAR_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Añade un `.jar` al pack por enlace de Modrinth o CurseForge si se puede
+/// verificar; si no, lo sube como mod propio. Deja un resultado por archivo.
+async fn add_jar_to_pack(
+    target: &JarTarget<'_>,
+    filename: &str,
+    bytes: &[u8],
+    domain: &str,
+    tx: &mpsc::UnboundedSender<ServerEvent>,
+) {
+    let log = |line: String| {
+        let _ = tx.send(ServerEvent::PackwizLog {
+            id: target.id.to_string(),
+            line,
+        });
+    };
+    if let Err(e) = check_jar_for_pack(target.server_dir, filename, bytes).await {
+        let _ = tx.send(ServerEvent::Error {
+            message: e.to_string(),
+        });
+        return;
+    }
+    let ready = match packwiz::ensure().await {
+        Ok(bin) => {
+            ensure_packwiz_initialized(target.server_dir, target.pack_dir, &bin, target.id, tx)
+                .await
+                .map(|()| bin)
+                .map_err(|e| e.to_string())
+        }
+        Err(e) => Err(e.to_string()),
+    };
+    let bin = match ready {
+        Ok(bin) => bin,
+        Err(e) => {
+            let _ = tx.send(ServerEvent::Error {
+                message: format!("❌ {e}"),
+            });
+            return;
+        }
+    };
+
+    let _guard = JAR_LOCK.lock().await;
+    if let Some(meta) = jar_links::find_duplicate(target.pack_dir, bytes).await {
+        let shown = meta.strip_prefix(target.pack_dir).unwrap_or(&meta);
+        log(format!(
+            "⏭️ '{filename}' ya está en el pack ({}); no se añade otra vez.",
+            shown.display()
+        ));
+        let _ = tx.send(ServerEvent::Ack {
+            ok: true,
+            message: None,
+        });
+        return;
+    }
+
+    let meta_folder = meta_folder_for(target.pack_dir, target.target_dir);
+    let backend = jar_links::PackwizBackend { bin };
+    let jar = JarFile {
+        name: filename,
+        bytes,
+        meta_folder: &meta_folder,
+    };
+    match jar_links::try_link(&backend, target.pack_dir, target.server_dir, &jar).await {
+        LinkOutcome::Linked(source) => {
+            log(format!("✅ '{filename}': desde {}.", source.label()));
+            let _ = tx.send(ServerEvent::Ack {
+                ok: true,
+                message: None,
+            });
+        }
+        LinkOutcome::Upload { reason } => {
+            log(format!(
+                "ℹ️ '{filename}' no se añade por enlace ({reason}); se sube a tu servidor."
+            ));
+            upload_own_jar(
+                target.pack_dir,
+                target.target_dir,
+                target.id,
+                filename,
+                bytes,
+                domain,
+                tx,
+            )
+            .await;
+        }
+    }
+}
+
+/// Carpeta del pack donde va el `.pw.toml` (`.` para la raíz).
+fn meta_folder_for(pack_dir: &Path, target_dir: &Path) -> String {
+    target_dir
+        .strip_prefix(pack_dir)
+        .ok()
+        .map(|rel| rel.to_string_lossy().replace('\\', "/"))
+        .filter(|rel| !rel.is_empty())
+        .unwrap_or_else(|| ".".to_string())
+}
+
 /// Sube un jar propio: se guarda en el pack con su `.pw.toml` para que se
 /// descargue desde el pack publicado (ver `own_mods`).
 pub(super) async fn upload_own_jar(
@@ -470,7 +688,7 @@ pub(super) async fn upload_own_jar(
 
     match packwiz::refresh(pack_dir).await {
         Ok(_) => {
-            log(format!("✅ Archivo '{filename}' subido exitosamente."));
+            log(format!("✅ '{filename}': subido a tu servidor."));
             let _ = tx.send(ServerEvent::Ack {
                 ok: true,
                 message: None,

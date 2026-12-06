@@ -74,6 +74,33 @@ pub(crate) async fn ensure_packwiz_initialized(
     Ok(())
 }
 
+/// Localiza el binario de packwiz y deja el pack inicializado. Si algo falla lo
+/// avisa al cliente y devuelve `None`.
+pub(crate) async fn ensure_packwiz_ready(
+    dest_dir: &std::path::Path,
+    pack_dir: &std::path::Path,
+    id: &str,
+    tx: &mpsc::UnboundedSender<ServerEvent>,
+) -> Option<std::path::PathBuf> {
+    let packwiz_bin = match packwiz::ensure().await {
+        Ok(bin) => bin,
+        Err(e) => {
+            let _ = tx.send(ServerEvent::Error {
+                message: e.to_string(),
+            });
+            return None;
+        }
+    };
+    if let Err(e) = ensure_packwiz_initialized(dest_dir, pack_dir, &packwiz_bin, id, tx).await {
+        let _ = tx.send(ServerEvent::PackwizLog {
+            id: id.to_string(),
+            line: format!("❌ {}", e),
+        });
+        return None;
+    }
+    Some(packwiz_bin)
+}
+
 /// Reindexa tras un cambio que ya está hecho en disco: si falla se avisa en el
 /// log del pack, pero la operación no se da por perdida.
 pub(crate) async fn refresh_or_warn(

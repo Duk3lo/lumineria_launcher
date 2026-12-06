@@ -13,7 +13,6 @@ fn entry(key: &str) -> Result<Entry, LauncherError> {
     Ok(Entry::new(SERVICE_NAME, key)?)
 }
 
-
 fn refresh_token_key(account_id: &str) -> String {
     format!("rt:{account_id}")
 }
@@ -104,7 +103,7 @@ impl AccountStore {
         self.accounts.iter().position(|a| a.account_id() == id)
     }
 
-    fn active(&self) -> Option<&AuthSession> {
+    pub fn active(&self) -> Option<&AuthSession> {
         let id = self.active_id.as_deref()?;
         self.accounts.iter().find(|a| a.account_id() == id)
     }
@@ -158,7 +157,9 @@ pub fn remove_account(app: AppHandle, id: String) -> Result<AccountStore, Launch
 pub async fn set_active_account(app: AppHandle, id: String) -> Result<AccountStore, LauncherError> {
     let mut store = read_store(&app)?;
     if store.position_of(&id).is_none() {
-        return Err(LauncherError::NotFound(format!("La cuenta {id} ya no existe")));
+        return Err(LauncherError::NotFound(format!(
+            "La cuenta {id} ya no existe"
+        )));
     }
     store.active_id = Some(id);
     write_store(&app, &store)?;
@@ -171,7 +172,10 @@ pub async fn restore_accounts(app: AppHandle) -> Result<AccountStore, LauncherEr
     refresh_active(&app, store).await
 }
 
-async fn refresh_active(app: &AppHandle, mut store: AccountStore) -> Result<AccountStore, LauncherError> {
+async fn refresh_active(
+    app: &AppHandle,
+    mut store: AccountStore,
+) -> Result<AccountStore, LauncherError> {
     let session = match store.active() {
         Some(s) => s.clone(),
         None => return Ok(store),
@@ -199,7 +203,11 @@ async fn refresh_active(app: &AppHandle, mut store: AccountStore) -> Result<Acco
     }
 }
 
-fn drop_account(app: &AppHandle, mut store: AccountStore, id: &str) -> Result<AccountStore, LauncherError> {
+fn drop_account(
+    app: &AppHandle,
+    mut store: AccountStore,
+    id: &str,
+) -> Result<AccountStore, LauncherError> {
     store.accounts.retain(|a| a.account_id() != id);
     delete_refresh_token(id);
     if store.active_id.as_deref() == Some(id) {

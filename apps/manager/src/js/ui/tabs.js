@@ -7,6 +7,7 @@ export function switchTab(tab) {
     const viewGrid = document.getElementById('view-grid');
     const viewDetail = document.getElementById('view-server-detail');
     const title = document.getElementById('conn-title');
+    const subtitle = document.getElementById('conn-subtitle');
     document.getElementById('view-trash')?.classList.add('hidden');
     document.getElementById('btn-nav-trash')?.classList.remove('active');
 
@@ -21,6 +22,7 @@ export function switchTab(tab) {
         if (setupLocal) setupLocal.classList.remove('hidden');
         if (setupRemote) setupRemote.classList.add('hidden');
         if (title) title.innerText = "Modo Local";
+        if (subtitle) subtitle.textContent = "El agente corre en este equipo y gestiona la carpeta de servidores que elijas. Ideal para jugar o probar en tu propia máquina.";
     } else if (tab === 'remote') {
         if (btnRemote) btnRemote.classList.add('active');
         if (btnLocal) btnLocal.classList.remove('active');
@@ -32,6 +34,7 @@ export function switchTab(tab) {
         if (setupLocal) setupLocal.classList.add('hidden');
         if (setupRemote) setupRemote.classList.remove('hidden');
         if (title) title.innerText = "Modo Remoto";
+        if (subtitle) subtitle.textContent = "Te conectas a un agente que corre en otro equipo, como un VPS. Usa wss:// o un túnel SSH: la dirección lleva el token de acceso, que no se guarda en las conexiones recientes.";
     }
 }
 

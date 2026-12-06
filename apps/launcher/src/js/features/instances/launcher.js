@@ -1,9 +1,74 @@
-import { getProfiles, getBaseDirectory, getInstanceDir, getAuthSession, getSettings, resetInstanceLibraries, saveProfileToDisk, sessionNeedsRefresh, ensureFreshSession } from '../../core/state.js';
+import { getProfiles, getBaseDirectory, getInstanceDir, getAuthSession, getSettings, resetInstanceLibraries, saveProfileToDisk, sessionNeedsRefresh, ensureFreshSession, loginOffline, addAccount } from '../../core/state.js';
 import { invoke, listen } from '../../core/tauri.js';
 import { updateStatus, updateCardProgress, setCardPlayState, refreshCardStatus, setCardPreparing } from '../../ui/ui.js';
+import { showConfirm } from '../../ui/dialogs.js';
 import { setInstanceRunning, setInstancePreparing } from './instanceDetail.js';
 
 const syncingInstances = new Set();
+
+// Para cambiar de nombre hay que volver a lanzar la misma instancia con las mismas opciones.
+const launchArgs = new Map();
+const runningGames = new Set();
+const stopWaiters = new Map();
+const STOP_TIMEOUT_MS = 15000;
+let renameDialogOpen = false;
+
+export function initRenameRequests() {
+    listen('game-started', (e) => runningGames.add(e.payload.id));
+    listen('game-stopped', (e) => {
+        runningGames.delete(e.payload.id);
+        stopWaiters.get(e.payload.id)?.();
+    });
+    listen('rename-request', (e) => handleRenameRequest(e.payload));
+}
+
+// El servidor pidió otro nombre. El launcher ya validó la petición; aquí solo se pregunta al jugador.
+async function handleRenameRequest({ id, name }) {
+    if (renameDialogOpen || !runningGames.has(id) || !launchArgs.has(id)) return;
+    renameDialogOpen = true;
+    try {
+        const aceptar = await showConfirm(
+            `El servidor te pide entrar como ${name}. ¿Cambiar y volver a jugar?`,
+            'Cambiar nombre'
+        );
+        if (aceptar && runningGames.has(id)) await cambiarNombreYRelanzar(id, name);
+    } catch (e) {
+        updateStatus(`No se pudo cambiar el nombre: ${e}`);
+    } finally {
+        renameDialogOpen = false;
+    }
+}
+
+async function cambiarNombreYRelanzar(profileId, name) {
+    if (getAuthSession()?.authFlow !== 'offline') {
+        updateStatus('Solo se puede cambiar el nombre de una cuenta sin premium.');
+        return;
+    }
+    const launch = launchArgs.get(profileId);
+    // Se registra la espera antes de pedir el cierre: el evento puede llegar antes que la respuesta.
+    const parada = esperarParada(profileId);
+    await invoke('kill_instance', { profileId });
+    if (!await parada) throw new Error('El juego no se cerró a tiempo.');
+
+    await addAccount(await loginOffline(name));
+    updateStatus(`Volviendo a jugar como ${name}...`);
+    await iniciarJuego(profileId, false, launch.isLocal, launch.localProfileData, { server: launch.server });
+}
+
+// Resuelve true cuando se cierra el juego, false si tarda demasiado.
+function esperarParada(profileId) {
+    return new Promise((resolve) => {
+        const timer = setTimeout(() => {
+            stopWaiters.delete(profileId);
+            resolve(false);
+        }, STOP_TIMEOUT_MS);
+        stopWaiters.set(profileId, () => {
+            clearTimeout(timer);
+            stopWaiters.delete(profileId);
+            resolve(true);
+        });
+    });
+}
 
 const cancelRequested = new Set();
 
@@ -189,6 +254,7 @@ export async function prepararCliente(profileId, profile, { force = false, isLoc
 export async function iniciarJuego(profileId, force = false, isLocal = false, localProfileData = null, { server = null } = {}) {
     const profile = isLocal ? localProfileData : getProfiles()[profileId];
     if (!profileId || !profile) return;
+    launchArgs.set(profileId, { isLocal, localProfileData, server });
 
     if (!getAuthSession()) {
         updateStatus("Iniciá sesión antes de jugar");

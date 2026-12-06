@@ -3,8 +3,8 @@
     letter-spacing: 1px; cursor: pointer; transition: 0.25s ease; font-size: 0.9rem;
 }
 .primary-btn {
-    background: linear-gradient(45deg, #7c3aed, #db2777); color: white;
-    box-shadow: 0 0 20px rgba(124, 58, 237, 0.35);
+    background: linear-gradient(45deg, var(--brand-violet), var(--brand-pink)); color: white;
+    box-shadow: 0 0 20px color-mix(in srgb, var(--brand-violet) 35%, transparent);
 }
 .primary-btn:hover { filter: brightness(1.15); transform: translateY(-1px); }
 .secondary-btn {

@@ -1,11 +1,13 @@
-use crate::error::LauncherError;
 use crate::auth::models::AuthSession;
+use crate::error::LauncherError;
 
 #[tauri::command]
 pub fn offline_login(username: String) -> Result<AuthSession, LauncherError> {
     let username = username.trim().to_string();
     if !is_valid_minecraft_username(&username) {
-        return Err(LauncherError::Validation("Nombre de usuario inválido".into()));
+        return Err(LauncherError::Validation(
+            "Nombre de usuario inválido".into(),
+        ));
     }
     Ok(AuthSession {
         uuid: offline_uuid(&username),
@@ -19,7 +21,8 @@ pub fn offline_login(username: String) -> Result<AuthSession, LauncherError> {
     })
 }
 
-fn is_valid_minecraft_username(username: &str) -> bool {
+/// Nombre de Minecraft: 3-16 caracteres ASCII, letras, números o `_`.
+pub fn is_valid_minecraft_username(username: &str) -> bool {
     let len = username.chars().count();
     (3..=16).contains(&len)
         && username

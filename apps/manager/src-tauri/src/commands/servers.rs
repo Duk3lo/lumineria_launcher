@@ -1,5 +1,7 @@
+use crate::core::dropped_jars;
 use crate::core::state::AppState;
 use crate::error::ManagerError;
+use base64::{engine::general_purpose::STANDARD, Engine as _};
 use protocol::{ClientRequest, ServerConfigParams};
 use tauri::State;
 
@@ -234,6 +236,37 @@ pub async fn upload_mod_packwiz(
         },
     )
     .await
+}
+
+/// Sube los `.jar` arrastrados al pack. Se leen todos antes de enviar ninguno,
+/// así un archivo inválido no deja la subida a medias.
+#[tauri::command]
+pub async fn upload_dropped_jars(
+    state: State<'_, AppState>,
+    id: String,
+    paths: Vec<String>,
+    folder: String,
+) -> Result<(), ManagerError> {
+    let dropped = dropped_jars::take_dropped(&state, &paths)?;
+    let mut jars = Vec::with_capacity(dropped.len());
+    for path in &dropped {
+        let (filename, bytes) = dropped_jars::read_jar(path, dropped_jars::MAX_JAR_BYTES).await?;
+        jars.push((filename, STANDARD.encode(bytes)));
+    }
+    for (filename, data_base64) in jars {
+        send(
+            &state,
+            ClientRequest::UploadModPackwiz {
+                id: id.clone(),
+                filename,
+                data_base64,
+                folder: folder.clone(),
+                scope: protocol::FileScope::Packwiz,
+            },
+        )
+        .await?;
+    }
+    Ok(())
 }
 
 #[tauri::command]
