@@ -70,7 +70,13 @@ jobs:
           projectPath: apps/launcher
           tagName: v__VERSION__
           releaseName: 'Lumineria Launcher v__VERSION__'
-          releaseBody: 'Nueva versión del launcher.'
+          releaseBody: |
+            ## ¿Qué archivo descargo?
+            - **Windows:** el que termina en `x64-setup.exe`
+            - **Mac:** `aarch64.dmg` (chip Apple) o `x64.dmg` (Intel)
+            - **Linux:** `.AppImage` o `.flatpak`
+
+            El resto son otros formatos y archivos del actualizador. Si ya tienes el launcher, se actualiza solo.
           releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}
