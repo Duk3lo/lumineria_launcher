@@ -74,6 +74,14 @@ export async function addMod(id, query, category = "auto") {
     updateStatus("Añadiendo mod...", "#f9e2af");
     await invoke('add_mod_packwiz', { id, query, category });
 }
+export async function addDatapack(id, projectId) {
+    updateStatus("Añadiendo datapack...", "#f9e2af");
+    await invoke('add_datapack', { id, projectId });
+}
+export async function importModpack(id, projectId, versionId) {
+    updateStatus("Importando modpack...", "#f9e2af");
+    await invoke('import_modpack', { id, projectId, versionId });
+}
 export async function removeMod(id, query) {
     updateStatus("Quitando mod...", "#f9e2af");
     await invoke('remove_mod_packwiz', { id, query });

@@ -1,5 +1,6 @@
 mod backups;
 mod console;
+mod datapacks;
 mod files;
 mod icon;
 mod lifecycle;
@@ -38,6 +39,8 @@ pub(crate) fn change_label(request: &ClientRequest) -> Option<&'static str> {
         R::SyncMods { .. } | R::SyncPackToServer { .. } => "sincronizar los mods",
         R::AddModPackwiz { .. } | R::UploadModPackwiz { .. } => "añadir un mod",
         R::RemoveModPackwiz { .. } => "quitar un mod",
+        R::AddDatapack { .. } => "añadir un datapack",
+        R::ImportModpack { .. } => "importar un modpack",
         R::ChangePackwizModSide { .. } => "cambiar el lado de un mod",
         R::PublishPackwiz { .. } => "publicar el pack",
         R::UnpublishPackwiz { .. } => "retirar el pack",
@@ -144,6 +147,14 @@ pub(crate) async fn handle_request(
         ClientRequest::RemoveModPackwiz { id, query } => {
             packwiz::remove_mod(state, tx, id, query).await
         }
+        ClientRequest::AddDatapack { id, project_id } => {
+            datapacks::add_datapack(state, tx, id, project_id).await
+        }
+        ClientRequest::ImportModpack {
+            id,
+            project_id,
+            version_id,
+        } => packwiz::import_modpack(state, tx, id, project_id, version_id).await,
         ClientRequest::UploadModPackwiz {
             id,
             filename,
@@ -288,6 +299,8 @@ pub(crate) fn request_server_id(request: &ClientRequest) -> Option<&str> {
         | ClientRequest::DeleteServer { id }
         | ClientRequest::AddModPackwiz { id, .. }
         | ClientRequest::RemoveModPackwiz { id, .. }
+        | ClientRequest::AddDatapack { id, .. }
+        | ClientRequest::ImportModpack { id, .. }
         | ClientRequest::UploadModPackwiz { id, .. }
         | ClientRequest::PublishPackwiz { id, .. }
         | ClientRequest::UnpublishPackwiz { id, .. }

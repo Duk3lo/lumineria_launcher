@@ -56,6 +56,8 @@ pub fn validate_id(id: &str) -> Result<(), String> {
     Ok(())
 }
 
+pub use lumineria_common::mrpack::safe_relative;
+
 /// Resuelve una ruta absoluta sin `..` a su forma canónica aunque no exista
 /// todavía: canonicaliza el ancestro existente más profundo y le añade el
 /// resto de componentes.
@@ -215,6 +217,30 @@ mod tests {
         let roots = vec![base.clone()];
         assert!(ensure_within(&base.join("enlace"), &roots).is_err());
         assert!(ensure_within(&base.join("enlace").join("nuevo.jar"), &roots).is_err());
+    }
+
+    #[test]
+    fn rutas_relativas_de_paquete() {
+        for ok in ["mods/a.jar", "config/x/y.toml", "options.txt", ".hidden/a"] {
+            assert!(safe_relative(ok).is_ok(), "{ok}");
+        }
+        for bad in [
+            "",
+            "/etc/passwd",
+            "../x",
+            "mods/../../x",
+            "./x",
+            "a//b",
+            "C:/Windows",
+            "c:evil",
+            "..\\x",
+            "\\\\server\\x",
+            "mods/.. /x",
+            "mods/x.",
+            "a\0b",
+        ] {
+            assert!(safe_relative(bad).is_err(), "{bad:?}");
+        }
     }
 
     #[test]

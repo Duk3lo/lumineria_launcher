@@ -3,6 +3,7 @@ import { getInstanceDir } from '../../core/state.js';
 import { createEl } from '../../core/domSafety.js';
 import { icon } from '../../core/icons.js';
 import { showAlert, showConfirm } from '../../ui/dialogs.js';
+import { revisarDependencias } from './dependencies.js';
 
 const PAGE_SIZE = 24;
 const SEARCH_DEBOUNCE_MS = 350;
@@ -253,9 +254,11 @@ async function installMod(hit, btn) {
             title: hit.title || hit.slug || projectId,
             iconUrl: hit.icon_url || null,
         });
-        if (myGen !== gen) return;
+        if (myGen === gen) applyUserModList(list);
+        await revisarDependencias(target);
         pendingIds.delete(projectId);
-        applyUserModList(list);
+        if (myGen !== gen) return;
+        applyUserModList(await invoke('list_user_mods', { instanceDir: target.instanceDir }));
         target.onChanged?.();
     } catch (e) {
         pendingIds.delete(projectId);
@@ -369,7 +372,7 @@ function formatNumber(n) {
 }
 
 /** 1234567 → "1,2 M"; 340000 → "340 k"; 950 → "950". */
-function formatDownloads(n) {
+export function formatDownloads(n) {
     const value = Number(n) || 0;
     if (value >= 1_000_000) return `${(value / 1_000_000).toLocaleString('es-ES', { maximumFractionDigits: 1 })} M`;
     if (value >= 1_000) {

@@ -8,6 +8,8 @@ const SERVICE_NAME: &str = "Lumineria Launcher";
 const LEGACY_ACCOUNTS_KEY: &str = "accounts";
 const LEGACY_KEY: &str = "current_session";
 const MARGEN_SEGUNDOS: i64 = 60;
+/// Máximo de caracteres por entrada del llavero (el límite real de Windows es 2560 bytes UTF-16).
+const MAX_CARACTERES_TROZO: usize = 1000;
 
 fn entry(key: &str) -> Result<Entry, LauncherError> {
     Ok(Entry::new(SERVICE_NAME, key)?)
@@ -17,23 +19,95 @@ fn refresh_token_key(account_id: &str) -> String {
     format!("rt:{account_id}")
 }
 
-fn save_refresh_token(account_id: &str, refresh_token: &str) -> Result<(), LauncherError> {
-    let e = entry(&refresh_token_key(account_id))?;
-    if refresh_token.is_empty() {
-        let _ = e.delete_credential();
-        return Ok(());
+/// Clave de un trozo concreto cuando el token no cabe en una sola entrada.
+fn chunk_key(account_id: &str, indice: usize) -> String {
+    format!("rt:{account_id}:{indice}")
+}
+
+/// Trocea `texto` en trozos de como mucho `max_chars` caracteres (no bytes),
+/// para no superar el límite de tamaño del llavero (keyring en Windows).
+fn partir_en_trozos(texto: &str, max_chars: usize) -> Vec<String> {
+    let caracteres: Vec<char> = texto.chars().collect();
+    caracteres
+        .chunks(max_chars.max(1))
+        .map(|trozo| trozo.iter().collect())
+        .collect()
+}
+
+/// Interpreta el marcador `chunks:N` que indica cuántos trozos hay guardados.
+fn parse_marcador(valor: &str) -> Option<usize> {
+    valor.strip_prefix("chunks:")?.parse().ok()
+}
+
+fn leer_clave(key: &str) -> Option<String> {
+    entry(key).ok()?.get_password().ok()
+}
+
+/// Número de trozos que dice el marcador actual (0 si el token va en una sola entrada).
+fn trozos_guardados(account_id: &str) -> usize {
+    leer_clave(&refresh_token_key(account_id))
+        .as_deref()
+        .and_then(parse_marcador)
+        .unwrap_or(0)
+}
+
+/// Borra los trozos `rt:{id}:i` para i en [desde, hasta).
+fn borrar_trozos(account_id: &str, desde: usize, hasta: usize) {
+    for i in desde..hasta {
+        if let Ok(e) = entry(&chunk_key(account_id, i)) {
+            let _ = e.delete_credential();
+        }
     }
-    Ok(e.set_password(refresh_token)?)
+}
+
+fn save_refresh_token(account_id: &str, refresh_token: &str) -> Result<(), LauncherError> {
+    let anteriores = trozos_guardados(account_id);
+    let trozos = partir_en_trozos(refresh_token, MAX_CARACTERES_TROZO);
+
+    // Primero los datos nuevos y solo después el marcador, así un fallo a medias
+    // no deja un marcador que apunte a trozos inexistentes. Los trozos antiguos
+    // se borran al final y solo sobreescribiendo, nunca antes de guardar.
+    let conservados = match trozos.as_slice() {
+        [] => {
+            delete_refresh_token(account_id);
+            return Ok(());
+        }
+        [unico] => {
+            entry(&refresh_token_key(account_id))?.set_password(unico)?;
+            0
+        }
+        varios => {
+            for (i, trozo) in varios.iter().enumerate() {
+                entry(&chunk_key(account_id, i))?.set_password(trozo)?;
+            }
+            entry(&refresh_token_key(account_id))?
+                .set_password(&format!("chunks:{}", varios.len()))?;
+            varios.len()
+        }
+    };
+    borrar_trozos(account_id, conservados, anteriores);
+    Ok(())
 }
 
 fn load_refresh_token(account_id: &str) -> String {
-    match entry(&refresh_token_key(account_id)) {
-        Ok(e) => e.get_password().unwrap_or_default(),
-        Err(_) => String::new(),
+    let Some(valor) = leer_clave(&refresh_token_key(account_id)) else {
+        return String::new();
+    };
+    let Some(numero) = parse_marcador(&valor) else {
+        return valor;
+    };
+    let mut token = String::new();
+    for i in 0..numero {
+        match leer_clave(&chunk_key(account_id, i)) {
+            Some(trozo) => token.push_str(&trozo),
+            None => return String::new(),
+        }
     }
+    token
 }
 
 fn delete_refresh_token(account_id: &str) {
+    borrar_trozos(account_id, 0, trozos_guardados(account_id));
     if let Ok(e) = entry(&refresh_token_key(account_id)) {
         let _ = e.delete_credential();
     }
@@ -47,7 +121,14 @@ fn accounts_meta_path(app: &AppHandle) -> Result<std::path::PathBuf, LauncherErr
 
 fn write_store(app: &AppHandle, store: &AccountStore) -> Result<(), LauncherError> {
     for account in &store.accounts {
-        save_refresh_token(&account.account_id(), &account.refresh_token)?;
+        // Un fallo del llavero no debe impedir registrar la cuenta. El token no se
+        // escribe en disco en claro: sin él, la cuenta se descartará al refrescar.
+        if let Err(e) = save_refresh_token(&account.account_id(), &account.refresh_token) {
+            eprintln!(
+                "No se pudo guardar el refresh token de {} en el llavero: {e}",
+                account.account_id()
+            );
+        }
     }
 
     let mut sanitized = store.clone();
@@ -243,6 +324,38 @@ mod tests {
         s.upsert(sesion("1", "a2"));
         assert_eq!(s.accounts.len(), 2);
         assert_eq!(s.accounts[0].username, "a2");
+    }
+
+    #[test]
+    fn partir_en_trozos_respeta_limite_en_caracteres() {
+        assert!(partir_en_trozos("", 1000).is_empty());
+        assert_eq!(partir_en_trozos("abc", 1000), vec!["abc".to_string()]);
+
+        let exacto = "a".repeat(1000);
+        assert_eq!(partir_en_trozos(&exacto, 1000).len(), 1);
+
+        let un_mas = "a".repeat(1001);
+        let trozos = partir_en_trozos(&un_mas, 1000);
+        assert_eq!(trozos.len(), 2);
+        assert_eq!(trozos[0].chars().count(), 1000);
+        assert_eq!(trozos[1].chars().count(), 1);
+    }
+
+    #[test]
+    fn partir_en_trozos_no_corta_caracteres_multibyte() {
+        let original = "ñ".repeat(2500);
+        let trozos = partir_en_trozos(&original, 1000);
+        assert_eq!(trozos.len(), 3);
+        assert!(trozos.iter().all(|t| t.chars().count() <= 1000));
+        assert_eq!(trozos.concat(), original);
+    }
+
+    #[test]
+    fn parse_marcador_reconoce_solo_el_formato_chunks() {
+        assert_eq!(parse_marcador("chunks:3"), Some(3));
+        assert_eq!(parse_marcador("chunks:0"), Some(0));
+        assert_eq!(parse_marcador("chunks:x"), None);
+        assert_eq!(parse_marcador("M.C507_BAY.0.abc"), None);
     }
 
     #[test]

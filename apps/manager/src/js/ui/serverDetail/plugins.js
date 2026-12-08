@@ -6,12 +6,14 @@ import { showConfirm } from '../confirmModal.js';
 import { toast, toastWarning } from '../toast.js';
 import { withGuard } from '../guard.js';
 import { current } from '../../core/appState.js';
+import { setInstalledPlugins } from './discover.js';
 import { h } from '../../utils/dom.js';
 import { icon, iconText } from '../../core/icons.js';
 
 
 export function handleVelocityPluginsListEvent(data) {
     if (data.id !== current.id) return;
+    setInstalledPlugins(data.plugins);
     renderVelocityPlugins(data.plugins);
 }
 

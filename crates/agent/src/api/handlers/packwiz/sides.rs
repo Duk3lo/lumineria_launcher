@@ -56,7 +56,7 @@ async fn read_mod_meta(rel_path: &str, full_path: &std::path::Path) -> Option<St
 }
 
 /// Reescribe la línea `side =` de una ficha de mod (o la añade al final).
-fn with_side(content: &str, side: &str) -> String {
+pub(super) fn with_side(content: &str, side: &str) -> String {
     let mut found = false;
     let new_lines: Vec<String> = content
         .lines()

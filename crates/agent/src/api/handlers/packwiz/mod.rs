@@ -2,6 +2,7 @@
 //! publicación.
 
 mod dependencies;
+mod import;
 mod init;
 mod jar_links;
 mod listing;
@@ -14,6 +15,7 @@ mod sync;
 mod tests;
 
 pub(crate) use dependencies::verify_dependencies;
+pub(crate) use import::import_modpack;
 pub(crate) use init::{ensure_packwiz_initialized, refresh_or_warn};
 pub(crate) use listing::{list_mods, remove_client_only_files};
 pub(crate) use mods::{add_mod, remove_mod, upload_mod};

@@ -18,12 +18,10 @@ pub fn uses_direct_plugins(server_type: &str) -> bool {
     )
 }
 
-fn modrinth_loaders_param(server_type: &str) -> &'static str {
-    if server_type.eq_ignore_ascii_case("velocity") {
-        "%5B%22velocity%22%5D"
-    } else {
-        "%5B%22paper%22%2C%22folia%22%2C%22spigot%22%5D"
-    }
+fn modrinth_loaders_param(server_type: &str) -> String {
+    let loaders = lumineria_common::modrinth::plugin_loaders(server_type);
+    // `["a","b"]` codificado para la URL.
+    format!("%5B%22{}%22%5D", loaders.join("%22%2C%22"))
 }
 
 async fn read_requirement_lines(path: &Path) -> Vec<String> {
@@ -319,7 +317,7 @@ pub async fn sync_plugins(
         sync_modrinth_plugin(
             &client,
             &slug,
-            loaders,
+            &loaders,
             &mc_version_hint,
             &plugins_dir,
             id,

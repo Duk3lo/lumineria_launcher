@@ -130,6 +130,33 @@ pub async fn publish_packwiz(
 }
 
 #[tauri::command]
+pub async fn add_datapack(
+    state: tauri::State<'_, AppState>,
+    id: String,
+    project_id: String,
+) -> Result<(), ManagerError> {
+    send(&state, ClientRequest::AddDatapack { id, project_id }).await
+}
+
+#[tauri::command]
+pub async fn import_modpack(
+    state: tauri::State<'_, AppState>,
+    id: String,
+    project_id: String,
+    version_id: String,
+) -> Result<(), ManagerError> {
+    send(
+        &state,
+        ClientRequest::ImportModpack {
+            id,
+            project_id,
+            version_id,
+        },
+    )
+    .await
+}
+
+#[tauri::command]
 pub async fn verify_packwiz_dependencies(
     state: tauri::State<'_, AppState>,
     id: String,

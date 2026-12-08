@@ -1,100 +1,10 @@
 //! Lectura de la información de un mod: de dónde viene, su página y sus dependencias.
 //! La usan el agente (al armar el pack) y el launcher (al mostrarlo al jugador).
 
-use std::collections::BTreeSet;
-
-/// Ids que ya trae el loader o el juego: no se instalan.
-const BUILT_IN: &[&str] = &[
-    "minecraft",
-    "fabricloader",
-    "fabric-loader",
-    "java",
-    "quilt_loader",
-    "forge",
-    "neoforge",
-];
+pub use crate::moddeps::jar_dependencies;
 
 /// Mod que todo servidor Fabric necesita y que no se suele declarar en el pack.
 pub const FABRIC_DEFAULT: &str = "fabric-api";
-
-/// Slug de Modrinth que corresponde a un id de mod de Fabric, o `None` si lo da el loader.
-fn modrinth_slug(mod_id: &str) -> Option<String> {
-    if BUILT_IN.contains(&mod_id) {
-        return None;
-    }
-    // `fabric`, `fabric-resource-loader-v0`, `fabric_api_base`…: todo viene en Fabric API.
-    if mod_id == "fabric" || mod_id.starts_with("fabric-") || mod_id.starts_with("fabric_") {
-        return Some(FABRIC_DEFAULT.to_string());
-    }
-    Some(mod_id.replace('_', "-"))
-}
-
-fn read_entry(jar: &[u8], name: &str) -> Option<String> {
-    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(jar)).ok()?;
-    let mut entry = archive.by_name(name).ok()?;
-    let mut text = String::new();
-    std::io::Read::read_to_string(&mut entry, &mut text).ok()?;
-    Some(text)
-}
-
-fn fabric_ids(text: &str) -> Vec<String> {
-    let Ok(json) = serde_json::from_str::<serde_json::Value>(text) else {
-        return Vec::new();
-    };
-    json["depends"]
-        .as_object()
-        .into_iter()
-        .flat_map(|deps| deps.keys().cloned())
-        .collect()
-}
-
-/// `[[dependencies.<modid>]]` de NeoForge/Forge: solo las obligatorias.
-/// NeoForge usa `type = "required"` (el valor por defecto) y Forge `mandatory = true`.
-fn forge_ids(text: &str) -> Vec<String> {
-    let Ok(doc) = text.parse::<toml::Table>() else {
-        return Vec::new();
-    };
-    let Some(by_mod) = doc.get("dependencies").and_then(|d| d.as_table()) else {
-        return Vec::new();
-    };
-    by_mod
-        .values()
-        .filter_map(|v| v.as_array())
-        .flatten()
-        .filter_map(|dep| dep.as_table())
-        .filter(|dep| {
-            let required_type = dep
-                .get("type")
-                .and_then(|t| t.as_str())
-                .map(|t| t == "required");
-            let mandatory = dep.get("mandatory").and_then(|m| m.as_bool());
-            required_type.or(mandatory).unwrap_or(true)
-        })
-        .filter_map(|dep| {
-            dep.get("modId")
-                .and_then(|m| m.as_str())
-                .map(str::to_string)
-        })
-        .collect()
-}
-
-/// Dependencias obligatorias de un mod (Fabric, NeoForge o Forge), como slugs de Modrinth.
-pub fn jar_dependencies(jar: &[u8]) -> Vec<String> {
-    let ids = if let Some(text) = read_entry(jar, "fabric.mod.json") {
-        fabric_ids(&text)
-    } else if let Some(text) = read_entry(jar, "META-INF/neoforge.mods.toml")
-        .or_else(|| read_entry(jar, "META-INF/mods.toml"))
-    {
-        forge_ids(&text)
-    } else {
-        Vec::new()
-    };
-    ids.iter()
-        .filter_map(|id| modrinth_slug(id))
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect()
-}
 
 /// Lo que se sabe de un `.pw.toml` sin salir a internet.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -521,7 +431,7 @@ modId = "jei"
 mandatory = false
 "#,
         );
-        assert_eq!(jar_dependencies(&jar), ["architectury"]);
+        assert_eq!(jar_dependencies(&jar), ["architectury-api"]);
     }
 
     #[test]

@@ -567,7 +567,7 @@ pub(super) struct JarTarget<'a> {
 }
 
 /// Serializa las subidas de jars: cada una toca el índice del pack.
-static JAR_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+pub(super) static JAR_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// Añade un `.jar` al pack por enlace de Modrinth o CurseForge si se puede
 /// verificar; si no, lo sube como mod propio. Deja un resultado por archivo.

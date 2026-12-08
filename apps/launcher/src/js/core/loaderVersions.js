@@ -103,3 +103,30 @@ export async function resolveRemoteEntry(remote) {
     }
     return { ...remote, version_id: resolved.versionId, loader_url: resolved.loaderUrl };
 }
+/**
+ * Campos de perfil (`version_id`, `loader_url`…) de una instancia propia con una versión
+ * concreta del loader. En Forge, `loaderVersion` es el id completo de Maven (`<mc>-<forge>`).
+ */
+export function loaderProfileFields(type, mcVersion, loaderVersion) {
+    if (type === 'fabric') {
+        return { loader_version: loaderVersion, version_id: `fabric-loader-${loaderVersion}-${mcVersion}` };
+    }
+    if (type === 'neoforge') {
+        return {
+            loader_version: loaderVersion,
+            version_id: `neoforge-${loaderVersion}`,
+            loader_url: `https://maven.neoforged.net/releases/net/neoforged/neoforge/${loaderVersion}/neoforge-${loaderVersion}-installer.jar`,
+        };
+    }
+    if (type === 'forge') {
+        const forgeOnly = loaderVersion.startsWith(`${mcVersion}-`)
+            ? loaderVersion.slice(mcVersion.length + 1)
+            : loaderVersion;
+        return {
+            loader_version: loaderVersion,
+            version_id: `${mcVersion}-forge-${forgeOnly}`,
+            loader_url: `https://maven.minecraftforge.net/net/minecraftforge/forge/${loaderVersion}/forge-${loaderVersion}-installer.jar`,
+        };
+    }
+    return { version_id: mcVersion };
+}

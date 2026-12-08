@@ -5,6 +5,7 @@ import { showAlert } from '../../ui/dialogs.js';
 import { createSafeImage } from '../../core/domSafety.js';
 import { resolveRemoteEntry, resetLoaderVersionsCache } from '../../core/loaderVersions.js';
 import { icon } from '../../core/icons.js';
+import { initModpacks, loadModpacks } from './modpacks.js';
 
 function buildModpackCard(db_id, pack, isInstalled) {
     const imageUrl = pack.image || 'assets/logo.png';
@@ -73,6 +74,7 @@ function buildModpackCard(db_id, pack, isInstalled) {
 }
 
 export function initExplore() {
+    initModpacks();
     document.getElementById('btn-refresh-explore')?.addEventListener('click', () => {
         loadExploreModpacks();
     });
@@ -103,6 +105,7 @@ export function initExplore() {
 
 export async function loadExploreModpacks() {
     resetLoaderVersionsCache();
+    loadModpacks(); // en paralelo: no espera al catálogo oficial
     const exploreGrid = document.getElementById('explore-grid');
     exploreGrid.textContent = '';
 

@@ -103,8 +103,24 @@
                         <button id="btn-refresh-explore" class="secondary-btn"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-refresh-cw"></use></svg> Actualizar</button>
                         <button id="btn-change-server" class="secondary-btn"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-settings"></use></svg> Cambiar servidor</button>
                     </div>
-                    <div id="explore-grid" class="profiles-grid">
-                        <p class="mods-empty-state">Conectando a la base de datos...</p>
+                    <div class="explore-scroll">
+                        <div id="explore-grid" class="profiles-grid">
+                            <p class="mods-empty-state">Conectando a la base de datos...</p>
+                        </div>
+                        <section class="explore-modrinth">
+                            <h2 class="section-title">Modpacks de Modrinth</h2>
+                            <form id="modpack-search-form" class="mods-toolbar">
+                                <input type="search" id="modpack-search" placeholder="Buscar modpacks..." autocomplete="off" aria-label="Buscar modpacks">
+                                <button type="submit" class="secondary-btn">Buscar</button>
+                            </form>
+                            <p id="modpack-status" class="mods-empty-state hidden" role="status"></p>
+                            <div id="modpack-grid" class="explore-modpack-grid"></div>
+                            <div class="explore-pager">
+                                <button type="button" id="modpack-prev" class="secondary-btn" disabled>Anterior</button>
+                                <span id="modpack-page" class="mods-count-label"></span>
+                                <button type="button" id="modpack-next" class="secondary-btn" disabled>Siguiente</button>
+                            </div>
+                        </section>
                     </div>
                 </div>
             </div>

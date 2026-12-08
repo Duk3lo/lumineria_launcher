@@ -247,7 +247,7 @@
                     <button class="tab-btn active server-only" data-tab="tab-console"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-terminal"></use></svg>Terminal</button>
                     <button class="tab-btn" id="tab-btn-packwiz" data-tab="tab-packwiz"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-puzzle"></use></svg>Mods (Packwiz)</button>
                     <button class="tab-btn" id="tab-btn-publish" data-tab="tab-publish"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-upload"></use></svg>Publicar</button>
-                    <button class="tab-btn hidden" id="tab-btn-velocity-plugins" data-tab="tab-velocity-plugins"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-puzzle"></use></svg>Plugins (Velocity)</button>
+                    <button class="tab-btn hidden" id="tab-btn-velocity-plugins" data-tab="tab-velocity-plugins"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-puzzle"></use></svg>Plugins</button>
                     <button class="tab-btn" data-tab="tab-updates"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-download"></use></svg>Actualizaciones</button>
                     <button class="tab-btn" data-tab="tab-config"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-folder"></use></svg>Archivos</button>
                     <button class="tab-btn server-only" id="tab-btn-backups" data-tab="tab-backups"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-archive"></use></svg>Copias</button>
@@ -386,11 +386,12 @@
                                     <button id="btn-pw-discover" class="secondary-btn btn-sm hidden" aria-expanded="false" aria-controls="pw-discover"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-search"></use></svg>Descubrir</button>
                                     <button id="btn-pw-refresh-list" class="secondary-btn btn-sm"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-refresh-cw"></use></svg>Recargar lista</button>
                                 </div>
-                                <p class="card-desc">Archivos del pack actual, filtrables por categoría.</p>
-                                <section id="pw-discover" class="pw-discover hidden" aria-label="Descubrir mods en Modrinth">
+                                <p id="pw-discover-anchor" class="card-desc">Archivos del pack actual, filtrables por categoría.</p>
+                                <section id="pw-discover" class="pw-discover hidden" aria-label="Descubrir en Modrinth">
                                     <div class="toolbar pw-discover-bar">
+                                        <select id="pw-discover-kind" aria-label="Qué buscar"></select>
                                         <input type="search" id="pw-discover-query" class="grow" autocomplete="off"
-                                            aria-label="Buscar mods en Modrinth" placeholder="Buscar en Modrinth (vacío = más populares)">
+                                            aria-label="Buscar en Modrinth" placeholder="Buscar en Modrinth (vacío = más populares)">
                                         <select id="pw-discover-sort" aria-label="Ordenar resultados">
                                             <option value="downloads">Populares</option>
                                             <option value="follows">Más seguidos</option>
@@ -527,6 +528,8 @@
 
                     <div id="tab-velocity-plugins" class="tab-pane hidden">
                         <div class="stack">
+
+                            <div id="discover-plugins-host" class="card hidden"></div>
 
                             <div class="card">
                                 <h3 class="card-title">Cómo funciona</h3>

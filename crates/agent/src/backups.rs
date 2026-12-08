@@ -150,17 +150,9 @@ impl Backups {
         if EnvFile::parse(&env).get("SERVER_TYPE") == Some("velocity") {
             return Err(BackupError::Proxy);
         }
-        let properties = read_optional(&self.server.join("server.properties"))?;
-        let level = properties
-            .lines()
-            .filter_map(|line| line.trim().strip_prefix("level-name="))
-            .map(str::trim)
-            .next_back()
-            .filter(|value| !value.is_empty())
-            .unwrap_or("world");
-        validate_server_id(level).map_err(|_| BackupError::LevelName(level.to_string()))?;
+        let level = level_name(&self.server)?;
         Ok([
-            level.to_string(),
+            level.clone(),
             format!("{level}_nether"),
             format!("{level}_the_end"),
         ])
@@ -302,6 +294,20 @@ fn exists(path: &Path) -> Result<bool, BackupError> {
 }
 
 /// Contenido del archivo, o vacío si no existe.
+/// Carpeta del mundo principal según `server.properties` (`world` si no dice otra).
+pub(crate) fn level_name(server: &Path) -> Result<String, BackupError> {
+    let properties = read_optional(&server.join("server.properties"))?;
+    let level = properties
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("level-name="))
+        .map(str::trim)
+        .next_back()
+        .filter(|value| !value.is_empty())
+        .unwrap_or("world");
+    validate_server_id(level).map_err(|_| BackupError::LevelName(level.to_string()))?;
+    Ok(level.to_string())
+}
+
 fn read_optional(path: &Path) -> Result<String, BackupError> {
     match fs::read(path) {
         Ok(data) => Ok(String::from_utf8_lossy(&data).into_owned()),

@@ -129,54 +129,55 @@
 }
 
 /* ===== Panel «Descubrir» (Modrinth) dentro de #tab-packwiz ===== */
-#tab-packwiz .pw-discover {
+#pw-discover {
     display: flex; flex-direction: column; gap: 8px;
     padding: 10px; border: 1px solid var(--border); border-radius: var(--radius-sm);
     background: var(--surface-2);
 }
-#tab-packwiz .pw-discover.hidden { display: none; }
-#tab-packwiz .pw-discover-bar { flex-wrap: nowrap; }
-#tab-packwiz .pw-discover-bar input { min-width: 0; }
-#tab-packwiz .pw-discover-bar select { flex: 0 0 auto; min-width: 150px; }
+#pw-discover.hidden { display: none; }
+#pw-discover .pw-discover-bar { flex-wrap: nowrap; }
+#pw-discover .pw-discover-bar input { min-width: 0; }
+#pw-discover .pw-discover-bar select { flex: 0 0 auto; min-width: 150px; }
+#pw-discover .pw-discover-bar select.hidden { display: none; }
 /* Altura reservada: ni la línea de estado ni la rejilla cambian de tamaño al cargar. */
-#tab-packwiz .pw-discover-status { min-height: 1.5em; margin: 0; font-size: 0.85em; }
-#tab-packwiz .pw-discover-retry { margin-left: 6px; padding: 2px 10px; font-size: 0.85em; }
-#tab-packwiz .pw-discover-grid {
+#pw-discover .pw-discover-status { min-height: 1.5em; margin: 0; font-size: 0.85em; }
+#pw-discover .pw-discover-retry { margin-left: 6px; padding: 2px 10px; font-size: 0.85em; }
+#pw-discover .pw-discover-grid {
     display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
     gap: 10px; min-height: 300px; max-height: 460px; overflow-y: auto; align-content: start;
 }
-#tab-packwiz .pw-discover-grid[aria-busy="true"] { opacity: 0.6; transition: opacity 0.15s; }
-#tab-packwiz .pw-discover-empty { grid-column: 1 / -1; text-align: center; margin: 40px 0; }
-#tab-packwiz .pw-discover-more { justify-content: center; }
-#tab-packwiz .pw-discover-card {
+#pw-discover .pw-discover-grid[aria-busy="true"] { opacity: 0.6; transition: opacity 0.15s; }
+#pw-discover .pw-discover-empty { grid-column: 1 / -1; text-align: center; margin: 40px 0; }
+#pw-discover .pw-discover-more { justify-content: center; }
+#pw-discover .pw-discover-card {
     display: flex; flex-direction: column; gap: 8px; min-height: 200px;
     padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-sm);
     background: var(--surface);
 }
-#tab-packwiz .pw-discover-head { display: flex; gap: 10px; align-items: center; min-width: 0; }
-#tab-packwiz .pw-discover-titles { min-width: 0; flex: 1 1 auto; }
-#tab-packwiz .pw-discover-title {
+#pw-discover .pw-discover-head { display: flex; gap: 10px; align-items: center; min-width: 0; }
+#pw-discover .pw-discover-titles { min-width: 0; flex: 1 1 auto; }
+#pw-discover .pw-discover-title {
     font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-#tab-packwiz .pw-discover-author { font-size: 0.8em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#tab-packwiz .pw-discover-icon {
+#pw-discover .pw-discover-author { font-size: 0.8em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#pw-discover .pw-discover-icon {
     flex: 0 0 40px; width: 40px; height: 40px; border-radius: 8px; object-fit: cover;
     display: flex; align-items: center; justify-content: center;
     background: var(--surface-3); border: 1px solid var(--border);
 }
-#tab-packwiz .pw-discover-icon--fallback { color: var(--muted); }
-#tab-packwiz .pw-discover-desc {
+#pw-discover .pw-discover-icon--fallback { color: var(--muted); }
+#pw-discover .pw-discover-desc {
     margin: 0; font-size: 0.85em; line-height: 1.4; min-height: 2.8em;
     display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
-#tab-packwiz .pw-discover-meta { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 0.85em; }
-#tab-packwiz .pw-discover-tag { font-size: 0.75em; padding: 1px 8px; }
-#tab-packwiz .pw-discover-foot { margin-top: auto; display: flex; justify-content: flex-end; }
-#tab-packwiz .pw-discover-add { min-width: 150px; justify-content: center; }
-#tab-packwiz .pw-discover-add.is-done {
+#pw-discover .pw-discover-meta { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 0.85em; }
+#pw-discover .pw-discover-tag { font-size: 0.75em; padding: 1px 8px; }
+#pw-discover .pw-discover-foot { margin-top: auto; display: flex; justify-content: flex-end; }
+#pw-discover .pw-discover-add { min-width: 150px; justify-content: center; }
+#pw-discover .pw-discover-add.is-done {
     background: var(--ok-soft); border-color: transparent; color: var(--ok);
 }
-#tab-packwiz .pw-discover-add:disabled { opacity: 0.85; }
+#pw-discover .pw-discover-add:disabled { opacity: 0.85; }
 
 /* ---- Zonas de soltado ---- */
 .drop-overlay {
@@ -199,3 +200,7 @@
 .drop-zone strong { color: var(--text, #fff); font-size: 1.05rem; }
 .drop-zone small { opacity: 0.8; }
 .drop-zone.active { border-style: solid; border-color: var(--accent, #89b4fa); color: var(--accent, #89b4fa); background: linear-gradient(rgba(137, 180, 250, 0.16), rgba(137, 180, 250, 0.16)), #15151f; }
+
+/* Fuera de la pestaña Packwiz (p. ej. Plugins) el botón no se estira a todo el ancho. */
+#btn-pw-discover { align-self: flex-start; width: auto; }
+#btn-pw-discover.hidden { display: none; }

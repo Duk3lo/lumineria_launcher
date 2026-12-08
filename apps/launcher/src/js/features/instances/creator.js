@@ -4,7 +4,7 @@ import { updateStatus } from '../../ui/ui.js';
 import { showAlert } from '../../ui/dialogs.js';
 import { getRecommendedJava } from './launcher.js';
 import { createEl } from '../../core/domSafety.js';
-import { mcVersionToNeoforgePrefix } from '../../core/loaderVersions.js';
+import { mcVersionToNeoforgePrefix, loaderProfileFields } from '../../core/loaderVersions.js';
 
 const modal = document.getElementById('new-instance-modal');
 const typeSelect = document.getElementById('new-instance-type');
@@ -22,7 +22,7 @@ let neoforgeVersionsCache = null;
 let forgeVersionsCache = null;
 let selectedLoaderVersion = null;
 
-const LOADER_DISPLAY_NAMES = {
+export const LOADER_DISPLAY_NAMES = {
     vanilla: 'Vanilla',
     fabric: 'Fabric',
     forge: 'Forge',
@@ -261,26 +261,8 @@ async function createInstance() {
 
         if (type !== 'vanilla') {
             newProfile.java_version = await getRecommendedJava(mcVersion);
-            newProfile.loader_version = selectedLoaderVersion;
         }
-
-        if (type === 'fabric') {
-            newProfile.version_id = `fabric-loader-${selectedLoaderVersion}-${mcVersion}`;
-
-        } else if (type === 'neoforge') {
-            newProfile.version_id = `neoforge-${selectedLoaderVersion}`;
-            newProfile.loader_url = `https://maven.neoforged.net/releases/net/neoforged/neoforge/${selectedLoaderVersion}/neoforge-${selectedLoaderVersion}-installer.jar`;
-
-        } else if (type === 'forge') {
-            const forgeOnly = selectedLoaderVersion.startsWith(`${mcVersion}-`)
-                ? selectedLoaderVersion.slice(mcVersion.length + 1)
-                : selectedLoaderVersion;
-            newProfile.version_id = `${mcVersion}-forge-${forgeOnly}`;
-            newProfile.loader_url = `https://maven.minecraftforge.net/net/minecraftforge/forge/${selectedLoaderVersion}/forge-${selectedLoaderVersion}-installer.jar`;
-
-        } else {
-            newProfile.version_id = mcVersion;
-        }
+        Object.assign(newProfile, loaderProfileFields(type, mcVersion, selectedLoaderVersion));
 
         await saveProfileToDisk(id, newProfile);
         updateStatus(`¡Instancia ${name} creada exitosamente!`);

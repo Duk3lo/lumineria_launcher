@@ -19,6 +19,53 @@ pub fn loader_slug(loader_name: &str) -> Option<&'static str> {
     }
 }
 
+/// Loaders de plugins que admite cada tipo de servidor (vacío si no usa plugins).
+/// Folia solo carga los que declaran soportarlo.
+pub fn plugin_loaders(server_type: &str) -> &'static [&'static str] {
+    match server_type.to_ascii_lowercase().as_str() {
+        "paper" | "spigot" => &["paper", "spigot", "bukkit"],
+        "folia" => &["folia"],
+        "velocity" => &["velocity"],
+        _ => &[],
+    }
+}
+
+/// Facetas de «Descubrir»: `None` si ese tipo de contenido no vale para el servidor.
+pub fn content_facets(kind: &str, server_type: &str, mc_version: &str) -> Option<String> {
+    let version = vec![format!("versions:{mc_version}")];
+    let project = |t: &str| vec![format!("project_type:{t}")];
+    let category = |c: &str| format!("categories:{c}");
+    let loader = loader_slug(server_type);
+    let plugins = plugin_loaders(server_type);
+    let list = match kind {
+        "mods" => return loader.map(|l| facets(mc_version, l)),
+        "modpacks" => vec![project("modpack"), version, vec![category(loader?)]],
+        "shaders" => {
+            loader?;
+            // Iris y Oculus cargan los formatos de Iris y OptiFine.
+            let formats = vec![category("iris"), category("optifine")];
+            vec![project("shader"), version, formats]
+        }
+        "resourcepacks" => {
+            loader?;
+            vec![project("resourcepack"), version]
+        }
+        "plugins" if !plugins.is_empty() => {
+            let mut list = vec![plugins.iter().map(|l| category(l)).collect()];
+            // La versión de un servidor Velocity es la del proxy, no la de Minecraft.
+            if !server_type.eq_ignore_ascii_case("velocity") {
+                list.push(version);
+            }
+            list
+        }
+        "datapacks" if plugins.contains(&"paper") || plugins.contains(&"folia") => {
+            vec![project("datapack"), version]
+        }
+        _ => return None,
+    };
+    Some(serde_json::json!(list).to_string())
+}
+
 /// Orden de la búsqueda → valor de `index` de Modrinth. Por defecto, los más descargados.
 pub fn sort_index(sort: &str) -> &'static str {
     match sort {
@@ -109,6 +156,17 @@ fn facets(mc_version: &str, loader: &str) -> String {
     .to_string()
 }
 
+/// Busca modpacks (cualquier versión y loader). Con `query` vacío, los más descargados.
+pub async fn search_modpacks(
+    client: &reqwest::Client,
+    query: &str,
+    offset: u32,
+    limit: u32,
+) -> Result<SearchPage, String> {
+    let facets = serde_json::json!([["project_type:modpack"]]).to_string();
+    run_search(client, query, &facets, "downloads", offset, limit).await
+}
+
 /// Busca mods compatibles. Con `query` vacío devuelve los más populares (según `sort`).
 pub async fn search(
     client: &reqwest::Client,
@@ -119,13 +177,26 @@ pub async fn search(
     offset: u32,
     limit: u32,
 ) -> Result<SearchPage, String> {
+    let facets = facets(mc_version, loader);
+    run_search(client, query, &facets, sort, offset, limit).await
+}
+
+/// Busca con facetas ya montadas (ver [`content_facets`]).
+pub async fn run_search(
+    client: &reqwest::Client,
+    query: &str,
+    facets: &str,
+    sort: &str,
+    offset: u32,
+    limit: u32,
+) -> Result<SearchPage, String> {
     let response = client
         .get(format!("{API}/search"))
         .header("User-Agent", USER_AGENT)
         .timeout(std::time::Duration::from_secs(10))
         .query(&[
             ("query", query.trim()),
-            ("facets", facets(mc_version, loader).as_str()),
+            ("facets", facets),
             ("index", sort_index(sort)),
             ("offset", offset.to_string().as_str()),
             ("limit", limit.clamp(1, 50).to_string().as_str()),
@@ -153,12 +224,15 @@ pub struct VersionFile {
     pub url: String,
     pub filename: String,
     pub sha1: String,
+    #[serde(default)]
+    pub sha512: String,
     pub primary: bool,
 }
 
 /// La versión más reciente compatible de un proyecto, lista para descargar.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct ResolvedVersion {
+    pub project_id: String,
     pub version_id: String,
     pub version_number: String,
     pub file: VersionFile,
@@ -173,12 +247,14 @@ fn parse_version(v: &serde_json::Value) -> Option<ResolvedVersion> {
         .find(|f| f["primary"].as_bool() == Some(true))
         .or_else(|| files.first())?;
     Some(ResolvedVersion {
+        project_id: text(v, "project_id"),
         version_id: v["id"].as_str()?.to_string(),
         version_number: text(v, "version_number"),
         file: VersionFile {
             url: pick["url"].as_str()?.to_string(),
             filename: pick["filename"].as_str()?.to_string(),
             sha1: pick["hashes"]["sha1"].as_str()?.to_string(),
+            sha512: text(&pick["hashes"], "sha512"),
             primary: true,
         },
         required_projects: v["dependencies"]
@@ -228,6 +304,92 @@ pub async fn resolve_latest(
     Ok(stable.or_else(|| versions.first()).and_then(parse_version))
 }
 
+/// Archivo `.mrpack` de la última versión estable de un modpack.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModpackFile {
+    pub project_id: String,
+    pub version_id: String,
+    pub version_number: String,
+    pub url: String,
+    pub sha1: String,
+    pub sha512: String,
+}
+
+fn pick_modpack_file(versions: &[serde_json::Value]) -> Option<ModpackFile> {
+    // Modrinth las devuelve de la más nueva a la más antigua.
+    let version = versions
+        .iter()
+        .find(|v| v["version_type"].as_str() == Some("release"))?;
+    let is_pack = |f: &&serde_json::Value| {
+        f["filename"]
+            .as_str()
+            .is_some_and(|n| n.ends_with(".mrpack"))
+    };
+    let files = version["files"].as_array()?;
+    let file = files
+        .iter()
+        .filter(is_pack)
+        .find(|f| f["primary"].as_bool() == Some(true))
+        .or_else(|| files.iter().find(is_pack))?;
+    Some(ModpackFile {
+        project_id: text(version, "project_id"),
+        version_id: text(version, "id"),
+        version_number: text(version, "version_number"),
+        url: file["url"].as_str()?.to_string(),
+        sha1: file["hashes"]["sha1"].as_str()?.to_string(),
+        sha512: file["hashes"]["sha512"].as_str()?.to_string(),
+    })
+}
+
+async fn get_json<T: serde::de::DeserializeOwned>(
+    client: &reqwest::Client,
+    path: &str,
+    query: &[(&str, String)],
+) -> Result<T, String> {
+    client
+        .get(format!("{API}/{path}"))
+        .header("User-Agent", USER_AGENT)
+        .timeout(std::time::Duration::from_secs(20))
+        .query(query)
+        .send()
+        .await
+        .map_err(|e| format!("Sin conexión con Modrinth: {e}"))?
+        .error_for_status()
+        .map_err(|e| format!("Modrinth respondió con error: {e}"))?
+        .json()
+        .await
+        .map_err(|e| format!("Respuesta de Modrinth inválida: {e}"))
+}
+
+/// Última versión estable del modpack `project`, o `None` si no tiene ninguna.
+/// Con `target = (minecraft, loader)` solo cuentan las compatibles.
+/// `project` debe venir ya validado: forma parte de la URL.
+pub async fn resolve_modpack(
+    client: &reqwest::Client,
+    project: &str,
+    target: Option<(&str, &str)>,
+) -> Result<Option<ModpackFile>, String> {
+    let query = target.map_or_else(Vec::new, |(mc, loader)| {
+        vec![
+            ("game_versions", serde_json::json!([mc]).to_string()),
+            ("loaders", serde_json::json!([loader]).to_string()),
+        ]
+    });
+    let versions: Vec<serde_json::Value> =
+        get_json(client, &format!("project/{project}/version"), &query).await?;
+    Ok(pick_modpack_file(&versions))
+}
+
+/// El `.mrpack` de una versión concreta (`version_id` ya validado).
+pub async fn modpack_version(
+    client: &reqwest::Client,
+    version_id: &str,
+) -> Result<Option<ModpackFile>, String> {
+    let version: serde_json::Value =
+        get_json(client, &format!("version/{version_id}"), &[]).await?;
+    Ok(pick_modpack_file(std::slice::from_ref(&version)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -264,11 +426,39 @@ mod tests {
     }
 
     #[test]
+    fn el_modpack_sale_de_la_ultima_version_estable() {
+        let file = |n: &str| {
+            serde_json::json!({"url": n, "filename": n, "primary": true,
+                "hashes": {"sha1": "a", "sha512": "b"}})
+        };
+        let versions = [
+            serde_json::json!({"version_type": "beta", "files": [file("beta.mrpack")]}),
+            serde_json::json!({"version_type": "release", "files": [file("estable.mrpack")]}),
+        ];
+        assert_eq!(pick_modpack_file(&versions).unwrap().url, "estable.mrpack");
+        assert_eq!(pick_modpack_file(&versions[..1]), None);
+    }
+
+    #[test]
     fn loaders_y_orden() {
         assert_eq!(loader_slug("NeoForge"), Some("neoforge"));
         assert_eq!(loader_slug("Vanilla"), None);
         assert_eq!(sort_index("follows"), "follows");
         assert_eq!(sort_index("cualquier cosa"), "downloads");
+    }
+
+    #[test]
+    fn cada_servidor_tiene_sus_categorias() {
+        let ok = |kind, server| content_facets(kind, server, "1.21.1").is_some();
+        for kind in ["mods", "modpacks", "shaders", "resourcepacks"] {
+            assert!(ok(kind, "fabric"), "{kind}");
+            assert!(!ok(kind, "paper"), "{kind}");
+        }
+        assert!(ok("plugins", "paper") && ok("datapacks", "folia"));
+        assert!(ok("plugins", "velocity") && !ok("datapacks", "velocity"));
+        assert!(!ok("plugins", "forge"));
+        assert_eq!(plugin_loaders("folia"), ["folia"]);
+        assert!(plugin_loaders("Paper").contains(&"bukkit"));
     }
 
     #[test]
@@ -294,6 +484,18 @@ mod tests {
         let r = parse_version(&v).unwrap();
         assert_eq!(r.file.filename, "a.jar");
         assert_eq!(r.required_projects, ["P1"]);
+    }
+
+    #[tokio::test]
+    #[ignore = "usa la red"]
+    async fn modrinth_real_modpacks() {
+        let client = reqwest::Client::new();
+        let page = search_modpacks(&client, "", 0, 3).await.unwrap();
+        let pack = resolve_modpack(&client, &page.hits[0].project_id, None)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(is_trusted_download(&pack.url));
     }
 
     /// Prueba real: `cargo test -p lumineria-common -- --ignored modrinth_real --nocapture`.

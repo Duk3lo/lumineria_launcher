@@ -68,7 +68,13 @@ async fn kill_instance(
 /// Instancias cuyo juego sigue abierto: la interfaz lo pregunta al abrirse en vez de suponerlo.
 #[tauri::command]
 async fn running_instance_ids(state: tauri::State<'_, AppState>) -> Result<Vec<String>, String> {
-    Ok(state.running_processes.lock().await.keys().cloned().collect())
+    Ok(state
+        .running_processes
+        .lock()
+        .await
+        .keys()
+        .cloned()
+        .collect())
 }
 /// Sale del launcher. Con `kill_games` cierra antes los juegos abiertos; si no, los deja vivos.
 #[tauri::command]
@@ -217,7 +223,10 @@ pub fn run() {
             instance::user_mods::modrinth_search,
             instance::user_mods::list_user_mods,
             instance::user_mods::install_user_mod,
+            instance::dependencies::ensure_mod_dependencies,
             instance::user_mods::remove_user_mod,
+            instance::modpack::modrinth_search_modpacks,
+            instance::modpack::install_modrinth_modpack,
             // --- GPU ---
             gpu::gpu_tier_label,
             gpu::get_gpu_info,

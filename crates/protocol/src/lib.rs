@@ -285,6 +285,17 @@ pub enum ClientRequest {
         id: String,
         query: String,
     },
+    /// Importa al pack los mods y la configuración de una versión de un modpack de Modrinth.
+    /// Descarga un datapack de Modrinth a `<mundo>/datapacks` (Paper/Folia).
+    AddDatapack {
+        id: String,
+        project_id: String,
+    },
+    ImportModpack {
+        id: String,
+        project_id: String,
+        version_id: String,
+    },
     UploadModPackwiz {
         id: String,
         filename: String,
@@ -604,6 +615,15 @@ mod tests {
             ClientRequest::RemoveModPackwiz {
                 id: id(),
                 query: "jei".into(),
+            },
+            ClientRequest::AddDatapack {
+                id: id(),
+                project_id: "abc".into(),
+            },
+            ClientRequest::ImportModpack {
+                id: id(),
+                project_id: "AAAA".into(),
+                version_id: "BBBB".into(),
             },
             ClientRequest::UploadModPackwiz {
                 id: id(),

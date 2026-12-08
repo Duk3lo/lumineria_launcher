@@ -174,3 +174,16 @@
     margin: 8px 0 0; max-height: 110px; overflow: auto; padding: 8px; border-radius: var(--radius-sm);
     background: rgba(0, 0, 0, 0.35); color: var(--text); font: 0.75rem/1.4 'Consolas', monospace; white-space: pre-wrap; overflow-wrap: anywhere;
 }
+
+/* Ventanas bajas: se gana alto en la cabecera para que la lista enseñe filas completas, no cortadas. */
+@media (max-height: 920px) {
+    #view-play .hero p { display: none; }
+    #view-play h1 { font-size: 1.6rem; margin-bottom: 0; }
+    #view-play .play-stage { padding: 4px 0 6px; }
+    #view-play .play-mods-list { height: auto; max-height: 178px; }
+    #view-play .play-cover { min-height: 0; }
+}
+
+/* La barra nativa superpuesta de WebKitGTK se pintaba por encima de la consola: con estilo propio ya no flota. */
+.play-mods-list::-webkit-scrollbar, .play-preview::-webkit-scrollbar { width: 6px; }
+.play-mods-list::-webkit-scrollbar-thumb, .play-preview::-webkit-scrollbar-thumb { background: var(--primary-glow); border-radius: 10px; }

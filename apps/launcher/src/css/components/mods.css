@@ -142,3 +142,12 @@
 .mod-icon .play-mod-icon { width: 32px; height: 32px; flex: none; background: transparent; }
 .mods-pending-note { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .mods-pending-btn { padding: 6px 14px; min-width: 130px; }
+
+/* Explorar: packs oficiales y, debajo, modpacks de Modrinth, con un solo desplazamiento. */
+.explore-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-right: 4px; }
+.explore-scroll > .profiles-grid { flex: none; overflow: visible; }
+.explore-modrinth { display: flex; flex-direction: column; gap: 12px; padding-bottom: 12px; }
+.explore-modrinth .section-title { margin-bottom: 0; }
+.explore-modrinth .hidden { display: none; }
+.explore-modpack-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.explore-pager { display: flex; align-items: center; justify-content: center; gap: 12px; }

@@ -1,6 +1,8 @@
 pub mod catalog_sync;
+pub mod dependencies;
 pub mod featured;
 pub mod models;
+pub mod modpack;
 pub mod mods;
 pub mod pack_defaults;
 pub mod pack_mods;

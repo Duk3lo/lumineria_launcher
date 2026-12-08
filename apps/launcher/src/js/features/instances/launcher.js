@@ -4,6 +4,7 @@ import { updateStatus, updateCardProgress, refreshCardStatus } from '../../ui/ui
 import { getInstanceState, isRunning, isPreparing, setPhase } from '../../core/instanceState.js';
 import { showConfirm } from '../../ui/dialogs.js';
 import { setInstancePreparing } from './instanceDetail.js';
+import { revisarDependencias } from './dependencies.js';
 
 const syncingInstances = new Set();
 
@@ -296,6 +297,13 @@ export async function iniciarJuego(profileId, force = false, isLocal = false, lo
             }
         }
         checkCancelled(profileId);
+
+        // Solo instancias propias: lo que pidan los jars de mods/ (también los puestos a mano).
+        if (!isLocal && !profile.is_official) {
+            updateCardProgress(profileId, 75, 'Revisando dependencias de los mods...');
+            await revisarDependencias({ profileId, instanceDir, mcVersion: profile.mc_version, loaderName: profile.loader_name });
+            checkCancelled(profileId);
+        }
 
         updateStatus("Descargando assets y lanzando el juego...");
         updateCardProgress(profileId, 85, 'Descargando assets...');

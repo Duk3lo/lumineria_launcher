@@ -31,6 +31,16 @@ pub fn validate_server_id(id: &str) -> Result<(), AgentError> {
     Ok(())
 }
 
+/// Valida un id de proyecto o versión de Modrinth: acaba en URLs y en argumentos de packwiz.
+pub fn validate_modrinth_id(id: &str) -> Result<(), AgentError> {
+    if !lumineria_common::mrpack::is_valid_modrinth_id(id) {
+        return Err(AgentError::invalid(format!(
+            "id de Modrinth inválido: '{id}'"
+        )));
+    }
+    Ok(())
+}
+
 /// Valida el nombre de una copia de seguridad: acaba siendo un nombre de archivo.
 pub fn validate_backup_name(name: &str) -> Result<(), AgentError> {
     let valid = name.len() <= 64
@@ -49,17 +59,25 @@ pub fn validate_backup_name(name: &str) -> Result<(), AgentError> {
 /// Valida el nombre de un `.jar` subido al pack: un único componente de ruta
 /// que acaba en `.jar` (sin distinguir mayúsculas) y sin caracteres de control.
 pub fn validate_jar_filename(name: &str) -> Result<(), AgentError> {
-    let valid = !name.is_empty()
-        && name.len() <= 255
+    validate_filename(name, ".jar")
+}
+
+/// Igual que [`validate_jar_filename`], para el `.zip` de un datapack.
+pub fn validate_zip_filename(name: &str) -> Result<(), AgentError> {
+    validate_filename(name, ".zip")
+}
+
+fn validate_filename(name: &str, ext: &str) -> Result<(), AgentError> {
+    let valid = name.len() <= 255
         && !name.starts_with('.')
         && !name.contains(['/', '\\', ':'])
         && !name.contains("..")
         && !name.chars().any(char::is_control)
-        && name.to_ascii_lowercase().ends_with(".jar")
-        && name.len() > ".jar".len();
+        && name.to_ascii_lowercase().ends_with(ext)
+        && name.len() > ext.len();
     if !valid {
         return Err(AgentError::invalid(format!(
-            "nombre de .jar inválido: '{name}' (solo un nombre de archivo que acabe en .jar)"
+            "nombre de {ext} inválido: '{name}' (solo un nombre de archivo que acabe en {ext})"
         )));
     }
     Ok(())

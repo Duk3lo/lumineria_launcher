@@ -1,20 +1,46 @@
-// Panel «Descubrir»: busca mods en Modrinth y los añade al pack del servidor abierto.
+// Panel «Descubrir»: busca en Modrinth y añade al servidor abierto lo que admite su tipo.
 import { invoke } from '../../core/tauri.js';
-import { current } from '../../core/appState.js';
+import { current, setOperationBusy } from '../../core/appState.js';
 import { h } from '../../utils/dom.js';
 import { icon, iconText } from '../../core/icons.js';
 import { safeHttpsUrl } from '../../utils/safeUrl.js';
-import { addMod } from '../../features/actions.js';
+import { addMod, addDatapack, addVelocityPlugin, listVelocityPlugins, importModpack } from '../../features/actions.js';
+import { showConfirm } from '../confirmModal.js';
 import { toastError } from '../toast.js';
 import { applyActionState } from './actionState.js';
 
 
 const SEARCH_DEBOUNCE_MS = 350;
-// Solo los loaders que cargan mods; paper/folia/velocity no tienen sentido aquí.
-const MOD_LOADERS = ['fabric', 'neoforge', 'forge', 'quilt'];
 const ICON_HOSTS = ['cdn.modrinth.com'];
-const MODRINTH_MOD_URL = 'https://modrinth.com/mod/';
+const toPack = (path, folder) => (serverId, { slug }) =>
+    addMod(serverId, `https://modrinth.com/${path}/${encodeURIComponent(slug)}`, folder);
+// Cada categoría: texto del selector, textos del botón y cómo se añade al servidor.
+const KINDS = {
+    mods: { label: 'Mods', add: toPack('mod', 'mods') },
+    modpacks: { label: 'Modpacks' },
+    shaders: { label: 'Shaders', add: toPack('shader', 'shaderpacks') },
+    resourcepacks: { label: 'Resource packs', add: toPack('resourcepack', 'resourcepacks') },
+    plugins: {
+        label: 'Plugins',
+        buttons: { idle: 'Añadir plugin', added: 'En la lista' },
+        add: async (serverId, { slug }) => {
+            await addVelocityPlugin(serverId, 'modrinth', slug);
+            await listVelocityPlugins(serverId);
+        },
+    },
+    datapacks: {
+        label: 'Datapacks',
+        buttons: { idle: 'Añadir al mundo', added: 'Añadido' },
+        add: (serverId, { projectId }) => addDatapack(serverId, projectId),
+    },
+};
+const MOD_KINDS = ['mods', 'modpacks', 'shaders', 'resourcepacks'];
+const KINDS_BY_TYPE = {
+    fabric: MOD_KINDS, neoforge: MOD_KINDS, forge: MOD_KINDS, quilt: MOD_KINDS,
+    paper: ['plugins', 'datapacks'], folia: ['plugins', 'datapacks'], velocity: ['plugins'],
+};
 const ADD_LABELS = { idle: 'Añadir al pack', adding: 'Añadiendo…', added: 'En el pack' };
+const IMPORT_LABELS = { idle: 'Importar', adding: 'Comprobando…' };
 
 const view = {
     serverId: null,   // servidor al que pertenece el estado actual del panel
@@ -27,8 +53,11 @@ const view = {
 };
 // Nombres y slugs de los mods que ya están en el pack (lo rellena mods.js al listar).
 let installed = new Set();
+// Slugs de Modrinth de la lista de plugins (lo rellena plugins.js).
+let installedPlugins = new Set();
 
 const el = (id) => document.getElementById(id);
+const selectedKind = () => el('pw-discover-kind')?.value || 'mods';
 
 // --- Utilidades de presentación ---
 
@@ -64,45 +93,74 @@ function isInstalled(slug, title) {
 function setAddState(btn, state) {
     btn.dataset.state = state;
     btn.classList.toggle('is-done', state === 'added');
-    btn.replaceChildren(iconText(state === 'added' ? 'check' : 'plus', ADD_LABELS[state]));
+    const { kind } = btn.dataset;
+    const labels = kind === 'modpacks' ? IMPORT_LABELS : { ...ADD_LABELS, ...KINDS[kind].buttons };
+    btn.replaceChildren(iconText(state === 'added' ? 'check' : 'plus', labels[state]));
     applyActionState();
 }
 
 function expectedState(btn) {
-    const slug = btn.dataset.slug;
-    if (view.added.has(slug) || isInstalled(slug, btn.dataset.title)) return 'added';
-    return 'idle';
+    const { kind, slug, title } = btn.dataset;
+    if (kind === 'modpacks') return 'idle';
+    if (view.added.has(slug)) return 'added';
+    if (kind === 'plugins') return installedPlugins.has(slug.toLowerCase()) ? 'added' : 'idle';
+    if (kind === 'datapacks') return 'idle';
+    return isInstalled(slug, title) ? 'added' : 'idle';
 }
 
-async function addHit(btn) {
+async function addHit(btn, projectId) {
     if (btn.dataset.state !== 'idle') return;
     const serverId = current.id;
-    const slug = btn.dataset.slug;
+    const { slug, kind } = btn.dataset;
     setAddState(btn, 'adding');
     try {
-        await addMod(serverId, `${MODRINTH_MOD_URL}${encodeURIComponent(slug)}`, 'mods');
+        await KINDS[kind].add(serverId, { slug, projectId });
         if (serverId === current.id) {
             view.added.add(slug);
             setAddState(btn, 'added');
         }
     } catch (err) {
         if (serverId === current.id) setAddState(btn, 'idle');
-        toastError(err, 'No se pudo añadir el mod');
+        toastError(err, 'No se pudo añadir');
+    }
+}
+
+async function importHit(btn, projectId) {
+    if (btn.dataset.state !== 'idle') return;
+    const { id: serverId, mcVersion, type } = current;
+    setAddState(btn, 'adding');
+    try {
+        const version = await invoke('modrinth_check_modpack', { projectId, mcVersion, loaderName: type });
+        if (serverId !== current.id) return;
+        const confirmed = await showConfirm(
+            `¿Importar «${btn.dataset.title}» ${version.versionNumber} al pack de '${serverId}'?\n`
+            + 'Se añadirán sus mods de Modrinth y su configuración. Lo que ya esté en el pack no se sustituye.',
+            'Importar modpack', { danger: false, confirmLabel: 'Importar' });
+        if (!confirmed || serverId !== current.id) return;
+        setOperationBusy(true);
+        await importModpack(serverId, projectId, version.versionId);
+    } catch (err) {
+        setOperationBusy(false);
+        toastError(err, 'No se pudo importar el modpack');
+    } finally {
+        setAddState(btn, 'idle');
     }
 }
 
 function renderCard(hit) {
     const slug = String(hit.slug || hit.project_id || '');
     const title = String(hit.title || slug);
+    const kind = selectedKind();
+    const projectId = String(hit.project_id || '');
     const addBtn = h('button', {
         type: 'button', className: 'primary-btn pw-discover-add',
-        dataset: { slug, title, state: 'idle' },
-        'aria-label': `Añadir ${title} al pack`,
+        dataset: { slug, title, state: 'idle', kind },
+        'aria-label': kind === 'modpacks' ? `Importar ${title}` : `Añadir ${title}`,
     });
-    addBtn.onclick = () => addHit(addBtn);
+    addBtn.onclick = () => (kind === 'modpacks' ? importHit(addBtn, projectId) : addHit(addBtn, projectId));
     setAddState(addBtn, expectedState(addBtn));
 
-    const clientOnly = hit.server_side === 'unsupported';
+    const clientOnly = kind === 'mods' && hit.server_side === 'unsupported';
     return h('article', { className: 'pw-discover-card' },
         h('div', { className: 'pw-discover-head' },
             iconNode(hit),
@@ -118,6 +176,10 @@ function renderCard(hit) {
                 className: 'chip pw-discover-tag',
                 title: 'Solo cliente: no hace falta en el servidor',
             }, 'Solo cliente') : null,
+            kind === 'shaders' ? h('span', {
+                className: 'chip pw-discover-tag',
+                title: 'El pack necesita Iris (Fabric/NeoForge) u Oculus (Forge)',
+            }, 'Requiere Iris/Oculus') : null,
         ),
         h('div', { className: 'pw-discover-foot' }, addBtn),
     );
@@ -158,7 +220,7 @@ async function fetchPage(append) {
     setStatus(append ? 'Cargando más…' : 'Buscando…');
     try {
         const res = await invoke('modrinth_search', {
-            query, mcVersion: current.mcVersion, loaderName: current.type, sort, offset,
+            query, kind: selectedKind(), mcVersion: current.mcVersion, loaderName: current.type, sort, offset,
         });
         if (seq !== view.seq || serverId !== current.id) return;
         const hits = Array.isArray(res?.hits) ? res.hits : [];
@@ -169,7 +231,7 @@ async function fetchPage(append) {
         if (!append) grid.replaceChildren();
         if (hits.length === 0 && !append) {
             grid.append(h('p', { className: 'pw-discover-empty muted' },
-                query ? `Sin resultados para «${query}».` : 'Modrinth no devolvió mods para esta versión.'));
+                query ? `Sin resultados para «${query}».` : 'Modrinth no devolvió resultados.'));
         }
         grid.append(...hits.map(renderCard));
         setStatus(view.total > 0 ? `${view.total.toLocaleString('es-ES')} resultados` : '');
@@ -211,10 +273,13 @@ function resetView() {
     view.loaded = false;
     view.added = new Set();
     installed = new Set();
+    installedPlugins = new Set();
     const query = el('pw-discover-query');
     if (query) query.value = '';
     const sort = el('pw-discover-sort');
     if (sort) sort.value = 'downloads';
+    el('pw-discover-kind')?.replaceChildren(
+        ...(KINDS_BY_TYPE[current.type] || []).map((k) => h('option', { value: k }, KINDS[k].label)));
     el('pw-discover-grid')?.replaceChildren();
     setStatus('');
     setBusy(false);
@@ -223,12 +288,45 @@ function resetView() {
     el('btn-pw-discover')?.setAttribute('aria-expanded', 'false');
 }
 
-// Llamado al abrir un servidor: muestra el botón solo si su loader carga mods.
+// Los servidores de plugins usan la pestaña Plugins (Velocity no tiene la del pack).
+function placePanel(inPlugins) {
+    const btn = el('btn-pw-discover');
+    const panel = el('pw-discover');
+    const host = el('discover-plugins-host');
+    if (!btn || !panel || !host) return;
+    host.classList.toggle('hidden', !inPlugins);
+    if (inPlugins) {
+        host.append(btn, panel);
+    } else {
+        el('btn-pw-refresh-list')?.before(btn);
+        el('pw-discover-anchor')?.after(panel);
+    }
+}
+
+// Llamado al abrir un servidor: muestra el botón solo si su tipo tiene algo que buscar.
 export function syncDiscoverAvailability() {
-    const supported = MOD_LOADERS.includes(current.type);
+    const kinds = KINDS_BY_TYPE[current.type] || [];
+    const supported = kinds.length > 0;
+    placePanel(kinds.includes('plugins'));
     el('btn-pw-discover')?.classList.toggle('hidden', !supported);
     if (view.serverId !== current.id) resetView();
     if (!supported) el('pw-discover')?.classList.add('hidden');
+}
+
+function refreshButtons() {
+    for (const btn of document.querySelectorAll('.pw-discover-add')) {
+        if (btn.dataset.state === 'adding') continue;
+        const next = expectedState(btn);
+        if (next !== btn.dataset.state) setAddState(btn, next);
+    }
+}
+
+// Llamado por plugins.js cada vez que llega la lista de plugins.
+export function setInstalledPlugins(plugins) {
+    installedPlugins = new Set((plugins || [])
+        .filter((p) => p.source === 'modrinth')
+        .map((p) => String(p.value).toLowerCase()));
+    refreshButtons();
 }
 
 // Llamado por mods.js cada vez que llega la lista instalada.
@@ -239,11 +337,7 @@ export function setInstalledMods(mods) {
         const file = String(mod.toml_path || '').split('/').pop().toLowerCase();
         if (file.endsWith('.toml')) installed.add(file.replace(/\.pw\.toml$/, '').replace(/\.toml$/, ''));
     }
-    for (const btn of document.querySelectorAll('.pw-discover-add')) {
-        if (btn.dataset.state === 'adding') continue;
-        const next = expectedState(btn);
-        if (next !== btn.dataset.state) setAddState(btn, next);
-    }
+    refreshButtons();
 }
 
 export function initDiscover() {
@@ -261,7 +355,11 @@ export function initDiscover() {
     const sort = el('pw-discover-sort');
     if (sort) sort.addEventListener('change', runSearch);
 
+    el('pw-discover-kind')?.addEventListener('change', () => {
+        el('pw-discover-grid')?.replaceChildren();
+        runSearch();
+    });
+
     const more = el('btn-pw-discover-more');
     if (more) more.onclick = () => fetchPage(true);
-
 }

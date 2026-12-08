@@ -30,7 +30,10 @@ pub async fn ms_legacy_login(app: AppHandle) -> Result<AuthSession, String> {
         return Err(err);
     }
 
-    let access_token = body["access_token"].as_str().unwrap().to_string();
+    let access_token = body["access_token"]
+        .as_str()
+        .ok_or("Microsoft no devolvió access_token")?
+        .to_string();
     let refresh_token = body["refresh_token"]
         .as_str()
         .unwrap_or_default()
@@ -56,13 +59,39 @@ pub async fn refresh_legacy(refresh_token: String) -> Result<AuthSession, String
         return Err(err);
     }
 
-    let access_token = body["access_token"].as_str().unwrap().to_string();
+    let access_token = body["access_token"]
+        .as_str()
+        .ok_or("Microsoft no devolvió access_token al refrescar la sesión")?
+        .to_string();
     let nuevo_refresh = body["refresh_token"]
         .as_str()
         .unwrap_or(&refresh_token)
         .to_string();
     minecraft_session(&access_token, nuevo_refresh, FLOW_LEGACY).await
 }
+
+/// Al elegir una sugerencia de autocompletado, el campo se ve relleno pero la página de
+/// Microsoft no se entera. Esto solo vuelve a emitir `input`/`change` en esos campos:
+/// no lee, guarda ni envía lo escrito. Solo actúa en los dominios de Microsoft.
+const AUTOFILL_SYNC_JS: &str = r#"
+(() => {
+  if (!/(^|\.)(live\.com|microsoftonline\.com|microsoft\.com)$/.test(location.hostname)) return;
+  const avisados = new WeakMap();
+  const sincronizar = () => {
+    for (const campo of document.querySelectorAll('input[type=email], input[type=text], input[type=password], input[type=tel]')) {
+      if (!campo.value || avisados.get(campo) === campo.value) continue;
+      avisados.set(campo, campo.value);
+      campo._valueTracker?.setValue('');
+      campo.dispatchEvent(new Event('input', { bubbles: true }));
+      campo.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  };
+  setInterval(sincronizar, 300);
+  // Antes de enviar: algunos motores solo entregan el valor autocompletado tras un gesto.
+  addEventListener('pointerdown', sincronizar, true);
+  addEventListener('keydown', (e) => { if (e.key === 'Enter') sincronizar(); }, true);
+})();
+"#;
 
 async fn wait_for_code(app: &AppHandle) -> Result<String, String> {
     let auth_url = reqwest::Url::parse_with_params(
@@ -85,6 +114,7 @@ async fn wait_for_code(app: &AppHandle) -> Result<String, String> {
     let window = WebviewWindowBuilder::new(app, "ms-legacy-login", WebviewUrl::External(url))
         .title("Iniciar sesión con Microsoft")
         .inner_size(520.0, 720.0)
+        .initialization_script(AUTOFILL_SYNC_JS)
         .center()
         .on_navigation(move |url| {
             if !url.as_str().starts_with(LEGACY_REDIRECT) {

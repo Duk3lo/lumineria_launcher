@@ -16,7 +16,7 @@ const MANIFEST: &str = "lumineria_user_mods.json";
 /// Cuántos niveles de dependencias se siguen (un mod que pide otro que pide otro…).
 const MAX_DEPENDENCY_DEPTH: usize = 3;
 const MAX_MODS_PER_INSTALL: usize = 12;
-const MAX_JAR_BYTES: u64 = 256 * 1024 * 1024;
+pub(super) const MAX_JAR_BYTES: u64 = 256 * 1024 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct UserMod {
@@ -30,7 +30,7 @@ pub struct UserMod {
     pub is_dependency: bool,
 }
 
-fn validation(message: impl Into<String>) -> LauncherError {
+pub(super) fn validation(message: impl Into<String>) -> LauncherError {
     LauncherError::Validation(message.into())
 }
 
@@ -38,14 +38,14 @@ fn manifest_path(instance_dir: &Path) -> PathBuf {
     instance_dir.join(MANIFEST)
 }
 
-fn read_manifest(instance_dir: &Path) -> Vec<UserMod> {
+pub(super) fn read_manifest(instance_dir: &Path) -> Vec<UserMod> {
     std::fs::read_to_string(manifest_path(instance_dir))
         .ok()
         .and_then(|text| serde_json::from_str(&text).ok())
         .unwrap_or_default()
 }
 
-fn write_manifest(instance_dir: &Path, mods: &[UserMod]) -> Result<(), LauncherError> {
+pub(super) fn write_manifest(instance_dir: &Path, mods: &[UserMod]) -> Result<(), LauncherError> {
     std::fs::write(
         manifest_path(instance_dir),
         serde_json::to_string_pretty(mods)?,
@@ -54,7 +54,7 @@ fn write_manifest(instance_dir: &Path, mods: &[UserMod]) -> Result<(), LauncherE
 }
 
 /// ¿El perfil es una instancia publicada por el estudio? Si no existe, se trata como propia.
-fn is_official_profile(app: &tauri::AppHandle, profile_id: &str) -> bool {
+pub(super) fn is_official_profile(app: &tauri::AppHandle, profile_id: &str) -> bool {
     let path = pathguard::app_base_dir(app).join("profiles.json");
     std::fs::read_to_string(path)
         .ok()
@@ -63,7 +63,7 @@ fn is_official_profile(app: &tauri::AppHandle, profile_id: &str) -> bool {
         .unwrap_or(false)
 }
 
-fn checked_instance_dir(
+pub(super) fn checked_instance_dir(
     app: &tauri::AppHandle,
     instance_dir: &str,
 ) -> Result<PathBuf, LauncherError> {
@@ -102,7 +102,7 @@ pub fn list_user_mods(
     Ok(read_manifest(&dir))
 }
 
-async fn download_verified(url: &str, sha1: &str) -> Result<Vec<u8>, LauncherError> {
+pub(super) async fn download_verified(url: &str, sha1: &str) -> Result<Vec<u8>, LauncherError> {
     if !modrinth::is_trusted_download(url) {
         return Err(validation("La descarga no viene del CDN de Modrinth."));
     }
