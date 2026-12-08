@@ -10,4 +10,5 @@ pub mod packwiz;
 pub mod profiles;
 pub mod reset;
 pub mod status;
+pub mod studio;
 pub mod user_mods;

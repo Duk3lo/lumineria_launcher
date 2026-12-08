@@ -99,6 +99,8 @@ pub fn run() {
             commands::servers::upload_server_icon,
             commands::servers::set_publish_config_remote,
             commands::servers::get_publish_config_remote,
+            commands::servers::set_studio_remote,
+            commands::servers::get_studio_remote,
             commands::servers::change_packwiz_mod_side,
             commands::servers::list_trash,
             commands::servers::restore_trash,

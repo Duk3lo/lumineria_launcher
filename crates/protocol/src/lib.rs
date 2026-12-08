@@ -272,6 +272,15 @@ pub enum ClientRequest {
     },
     GetPublishConfig,
 
+    /// Guarda la marca del estudio y la publica. Sin `logo` o `cover` se conserva el anterior.
+    SetStudio {
+        studio: lumineria_common::studio::Studio,
+        logo: Option<PackwizImage>,
+        #[serde(default)]
+        cover: Option<PackwizImage>,
+    },
+    GetStudio,
+
     CreateServer {
         id: String,
         config: ServerConfigParams,
@@ -410,6 +419,9 @@ pub enum ServerEvent {
     /// La petición necesita un runtime (podman/docker) que no existe en el agente.
     RuntimeUnavailable {
         message: String,
+    },
+    Studio {
+        studio: Option<Box<lumineria_common::studio::Studio>>,
     },
     PublishConfig {
         ssh_host: Option<String>,

@@ -135,7 +135,12 @@ pub async fn fetch_catalog(base_dir: String, force: bool) -> Result<Value, Launc
         .and_then(|t| serde_json::from_str(&t).ok())
         .unwrap_or(Value::Null);
     // El api_url guardado (si lo cambió el usuario) se prueba primero; luego los espejos.
-    let mirrors = net::mirror_order(config["api_url"].as_str(), net::modpacks_api_urls());
+    // Con un estudio elegido solo vale su catálogo: nada de mezclarlo con el predeterminado.
+    let studio = crate::instance::studio::chosen_base(&base).await;
+    let mirrors = match &studio {
+        Some(url) => vec![format!("{url}/modpacks.json")],
+        None => net::mirror_order(config["api_url"].as_str(), net::modpacks_api_urls()),
+    };
     let fetched = tokio::time::timeout(
         CATALOG_NETWORK_TIMEOUT,
         net::fetch_json_from_mirrors(net::http_client(), &mirrors),
@@ -148,7 +153,10 @@ pub async fn fetch_catalog(base_dir: String, force: bool) -> Result<Value, Launc
             }
             Ok(value)
         }
-        _ => Ok(cached.map(|(v, _)| v).unwrap_or_else(embedded_catalog)),
+        _ => Ok(cached.map(|(v, _)| v).unwrap_or_else(|| match studio {
+            Some(_) => serde_json::json!({}),
+            None => embedded_catalog(),
+        })),
     }
 }
 

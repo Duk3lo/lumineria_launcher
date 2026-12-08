@@ -1,0 +1,20 @@
+.st-layout { display: grid; grid-template-columns: minmax(300px, 1fr) minmax(0, 1.35fr); gap: 16px; align-items: start; }
+.st-layout > .publish-page { grid-column: 1; grid-row: 1; min-width: 0; margin: 0; }
+.st-side { grid-column: 2; grid-row: 1; position: sticky; top: 0; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.st-side-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.st-layout.st-wide, .st-layout.st-wide > * { grid-template-columns: minmax(0, 1fr); }
+.st-layout.st-wide > * { grid-column: 1; grid-row: auto; }
+.st-layout.st-wide .st-side { grid-row: 1; position: static; }
+@media (max-width: 1100px) {
+    .st-layout { grid-template-columns: minmax(0, 1fr); }
+    .st-layout > * { grid-column: 1; grid-row: auto; }
+    .st-side { grid-row: 1; position: static; }
+}
+
+/* La página del launcher a 1280×800, reducida al ancho disponible (`--st-scale`). */
+.st-preview { position: relative; aspect-ratio: 16 / 10; overflow: hidden; border-radius: 10px; border: 1px solid rgba(255, 255, 255, 0.12); }
+.st-preview iframe {
+    position: absolute; top: 0; left: 0; width: 1280px; height: 800px; border: 0; pointer-events: none;
+    transform: scale(var(--st-scale, 0.5)); transform-origin: top left;
+}
+.st-layout > .publish-page { display: flex; flex-direction: column; gap: 16px; }

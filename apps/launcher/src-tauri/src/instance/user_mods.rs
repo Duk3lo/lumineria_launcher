@@ -93,7 +93,7 @@ pub async fn modrinth_search(
     .map_err(LauncherError::Network)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_user_mods(
     app: tauri::AppHandle,
     instance_dir: String,
@@ -215,7 +215,7 @@ pub async fn install_user_mod(
 
 /// Quita un mod propio y, de paso, las dependencias que nadie más usaba no se tocan:
 /// el jugador las ve en su lista y decide.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn remove_user_mod(
     app: tauri::AppHandle,
     instance_dir: String,

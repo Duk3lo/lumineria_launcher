@@ -19,6 +19,6 @@ pub(crate) use import::import_modpack;
 pub(crate) use init::{ensure_packwiz_initialized, refresh_or_warn};
 pub(crate) use listing::{list_mods, remove_client_only_files};
 pub(crate) use mods::{add_mod, remove_mod, upload_mod};
-pub(crate) use publish::{publish, unpublish};
+pub(crate) use publish::{public_domain, publish, unpublish};
 pub(crate) use sides::change_mod_side;
 pub(crate) use sync::sync_to_server;

@@ -27,7 +27,7 @@ check: sidecar
 
 # Busca código copiado y pegado en Rust y JS
 duplicados:
-    npx --yes jscpd apps crates --ignore "**/target/**,**/gen/**" --min-lines 8
+    npx --yes jscpd apps crates --ignore "**/target/**,**/gen/**,**/launcher-preview/**" --min-lines 8
 
 # Genera el instalador del launcher
 build-launcher:

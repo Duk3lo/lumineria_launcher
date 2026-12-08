@@ -9,3 +9,4 @@ pub mod modinfo;
 pub mod modrinth;
 pub mod mrpack;
 pub mod packwiz;
+pub mod studio;

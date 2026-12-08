@@ -14,6 +14,7 @@ import { initConfirmModal } from './ui/confirmModal.js';
 import { toast, toastError } from './ui/toast.js';
 import { initTrash, renderTrash, handleTrashedEvent, handleTrashRestoredEvent } from './ui/trash.js';
 import { initPublishSettings, applyRemotePublishConfig  } from './ui/publishSettings.js';
+import { initStudio, applyStudio, applyStudioDestination } from './ui/studio.js';
 
 function setProgress(pct, label) {
     const wrap = document.getElementById('progress-wrap');
@@ -53,6 +54,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     initServerDetail();
     initConfirmModal();
     initPublishSettings();
+    initStudio();
     initTrash();
 
     // El agente cerró la conexión por su cuenta: mismo camino que un fallo de petición.
@@ -142,6 +144,9 @@ document.addEventListener("DOMContentLoaded", async () => {
             renderBackups(data);
         } else if (data.type === "publish_config") {
             applyRemotePublishConfig(data);
+            applyStudioDestination(data);
+        } else if (data.type === "studio") {
+            applyStudio(data);
         }
     });
 

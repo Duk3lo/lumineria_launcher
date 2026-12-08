@@ -177,7 +177,7 @@
 
 /* Ventanas bajas: se gana alto en la cabecera para que la lista enseñe filas completas, no cortadas. */
 @media (max-height: 920px) {
-    #view-play .hero p { display: none; }
+    #view-play .hero p { font-size: 0.9rem; margin: 0; }
     #view-play h1 { font-size: 1.6rem; margin-bottom: 0; }
     #view-play .play-stage { padding: 4px 0 6px; }
     #view-play .play-mods-list { height: auto; max-height: 178px; }
@@ -187,3 +187,12 @@
 /* La barra nativa superpuesta de WebKitGTK se pintaba por encima de la consola: con estilo propio ya no flota. */
 .play-mods-list::-webkit-scrollbar, .play-preview::-webkit-scrollbar { width: 6px; }
 .play-mods-list::-webkit-scrollbar-thumb, .play-preview::-webkit-scrollbar-thumb { background: var(--primary-glow); border-radius: 10px; }
+
+/* Marca del estudio */
+.studio-logo-img { display: block; height: clamp(48px, 11vh, 104px); max-width: 280px; margin: 0 auto 6px; object-fit: contain; }
+.studio-dialog { margin: auto; width: min(420px, 92vw); padding: 24px; color: var(--text); background: var(--surface-brand); border: 1px solid var(--border-soft); border-radius: var(--radius-lg); }
+.studio-dialog::backdrop { background: rgba(0, 0, 0, 0.65); }
+.studio-dialog form { display: flex; flex-direction: column; gap: 12px; }
+.studio-dialog input { padding: 10px; border-radius: var(--radius-sm); border: 1px solid var(--border-soft); background: var(--bg-dark); color: var(--text); }
+.studio-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+#view-play.has-cover { background-size: cover; background-position: center; border-radius: var(--radius-lg); }

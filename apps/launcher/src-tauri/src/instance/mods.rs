@@ -19,7 +19,7 @@ pub fn strip_mod_suffix(filename: &str) -> String {
         .to_string()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_mods(instance_dir: String) -> Result<Vec<ModEntry>, LauncherError> {
     let dir = mods_dir(&instance_dir);
     if !dir.exists() {
@@ -47,7 +47,7 @@ pub fn list_mods(instance_dir: String) -> Result<Vec<ModEntry>, LauncherError> {
     Ok(out)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn toggle_mod(
     instance_dir: String,
     filename: String,
@@ -91,7 +91,7 @@ pub fn strip_resource_pack_suffix(filename: &str) -> String {
         .to_string()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_resource_packs(instance_dir: String) -> Result<Vec<ModEntry>, LauncherError> {
     let dir = resource_packs_dir(&instance_dir);
     if !dir.exists() {
@@ -120,7 +120,7 @@ pub fn list_resource_packs(instance_dir: String) -> Result<Vec<ModEntry>, Launch
     Ok(out)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn toggle_resource_pack(
     instance_dir: String,
     filename: String,

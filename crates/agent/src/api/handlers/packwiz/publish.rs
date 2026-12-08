@@ -321,7 +321,7 @@ fn is_local_only(domain: &str) -> bool {
 /// URL pública que verán los jugadores. Con destino GitHub, si la guardada no es una URL
 /// `https` (p. ej. el `http://localhost` por defecto), se usa la de GitHub Pages: si no,
 /// el catálogo publicaría enlaces que solo funcionan en esta máquina.
-fn public_domain(configured: String, target: &PublishTarget) -> String {
+pub(crate) fn public_domain(configured: String, target: &PublishTarget) -> String {
     match target {
         PublishTarget::Github { repo, .. } if !configured.starts_with("https://") => {
             crate::github::pages_url(repo)

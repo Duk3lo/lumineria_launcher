@@ -40,6 +40,7 @@
                         </span>
                     </button>
                 </div>
+                <button id="btn-studio" type="button" class="account-btn app-icon-btn"><span class="btn-label">Estudio</span></button>
                 <button id="console-toggle-btn" class="account-btn app-icon-btn" type="button">
                     <span class="account-avatar"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-terminal"></use></svg></span>
                     <span class="btn-label">Consola</span>
@@ -47,11 +48,26 @@
             </div>
         </header>
 
+        <dialog id="studio-dialog" class="studio-dialog" aria-labelledby="studio-dialog-title">
+            <form id="studio-form">
+                <h2 id="studio-dialog-title">Cambiar de estudio</h2>
+                <label for="studio-code">Código que te pasó el estudio</label>
+                <input type="text" id="studio-code" placeholder="usuario/repositorio" autocomplete="off" spellcheck="false">
+                <p id="studio-error" role="status"></p>
+                <div class="studio-dialog-actions">
+                    <button type="button" id="studio-cancel" class="secondary-btn">Cancelar</button>
+                    <button type="submit" value="default" class="secondary-btn">Volver al inicial</button>
+                    <button type="submit" value="join" class="primary-btn">Entrar</button>
+                </div>
+            </form>
+        </dialog>
+
         <main class="content">
             <div id="view-play" class="view-section">
                 <div class="hero">
-                    <h1>Jugar ahora</h1>
-                    <p>El pack oficial de Lumineria, listo con un solo clic.</p>
+                    <div id="studio-logo"></div>
+                    <h1 id="studio-name">Jugar ahora</h1>
+                    <p id="studio-tagline">El pack oficial, listo con un solo clic.</p>
                 </div>
                 <div class="play-stage">
                     <p id="play-loading" class="mods-empty-state">Buscando el pack del estudio...</p>

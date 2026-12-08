@@ -89,7 +89,9 @@
     from { opacity: 0; transform: translateY(10px); }
     to { opacity: 1; transform: translateY(0); }
 }
-/* Sin movimiento si el sistema lo pide, y en segundo plano no se anima el cristal. */
+
+/* Sin movimiento si el sistema lo pide; en segundo plano se pausa para no gastar. */
 @media (prefers-reduced-motion: reduce) {
     .main-crystal-overlay { animation: none; }
 }
+body.sin-foco .main-crystal-overlay { animation-play-state: paused; }

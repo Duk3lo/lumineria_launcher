@@ -43,3 +43,6 @@ apps/manager/src-tauri/lumineria-agent-*
 
 # Variables locales: no se suben (pueden llevar claves)
 .env
+
+# Copia del frontend del launcher para la vista previa (la genera build.rs)
+apps/manager/src/launcher-preview/

@@ -46,6 +46,32 @@ pub async fn get_publish_config_remote(state: State<'_, AppState>) -> Result<(),
 }
 
 #[tauri::command]
+pub async fn set_studio_remote(
+    state: State<'_, AppState>,
+    studio: serde_json::Value,
+    logo: Option<serde_json::Value>,
+    cover: Option<serde_json::Value>,
+) -> Result<(), ManagerError> {
+    let studio = serde_json::from_value(studio)?;
+    let logo = logo.map(serde_json::from_value).transpose()?;
+    let cover = cover.map(serde_json::from_value).transpose()?;
+    send(
+        &state,
+        ClientRequest::SetStudio {
+            studio,
+            logo,
+            cover,
+        },
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn get_studio_remote(state: State<'_, AppState>) -> Result<(), ManagerError> {
+    send(&state, ClientRequest::GetStudio).await
+}
+
+#[tauri::command]
 pub async fn start_server(state: State<'_, AppState>, id: String) -> Result<(), ManagerError> {
     send(&state, ClientRequest::StartServer { id }).await
 }

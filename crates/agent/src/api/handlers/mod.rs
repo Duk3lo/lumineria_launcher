@@ -8,6 +8,7 @@ mod packwiz;
 mod plugins;
 mod servers;
 mod settings;
+mod studio;
 mod trash;
 
 use super::state::AppState;
@@ -53,6 +54,7 @@ pub(crate) fn change_label(request: &ClientRequest) -> Option<&'static str> {
         | R::SetVelocityMcVersionHint { .. }
         | R::SyncVelocityPlugins { .. } => "cambiar plugins de Velocity",
         R::SetPublishConfig { .. } => "cambiar la publicación",
+        R::SetStudio { .. } => "cambiar el estudio",
         R::RestoreTrash { .. } => "restaurar de la papelera",
         R::EmptyTrash => "vaciar la papelera",
         R::DeleteTrashItem { .. } => "borrar de la papelera",
@@ -69,6 +71,7 @@ pub(crate) fn change_label(request: &ClientRequest) -> Option<&'static str> {
         | R::ReadFile { .. }
         | R::ListVelocityPlugins { .. }
         | R::GetPublishConfig
+        | R::GetStudio
         | R::ListTrash
         | R::ListBackups { .. } => return None,
     })
@@ -235,6 +238,14 @@ pub(crate) async fn handle_request(
             .await
         }
         ClientRequest::GetPublishConfig => settings::get_publish_config(state, tx).await,
+        ClientRequest::SetStudio {
+            studio,
+            logo,
+            cover,
+        } => {
+            studio::set_studio(state, tx, studio, logo, cover).await
+        }
+        ClientRequest::GetStudio => studio::get_studio(state, tx).await,
         ClientRequest::ChangePackwizModSide {
             id,
             toml_path,
@@ -317,6 +328,8 @@ pub(crate) fn request_server_id(request: &ClientRequest) -> Option<&str> {
         | ClientRequest::RestartStack
         | ClientRequest::SetPublishConfig { .. }
         | ClientRequest::GetPublishConfig
+        | ClientRequest::SetStudio { .. }
+        | ClientRequest::GetStudio
         | ClientRequest::ListTrash
         | ClientRequest::EmptyTrash
         | ClientRequest::RestoreTrash { .. }

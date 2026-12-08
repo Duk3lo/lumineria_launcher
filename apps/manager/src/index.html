@@ -29,6 +29,7 @@
     <link rel="stylesheet" href="css/components/polish-files.css">
     <link rel="stylesheet" href="css/components/polish-global.css">
     <link rel="stylesheet" href="css/components/publication.css">
+    <link rel="stylesheet" href="css/components/studio.css">
 </head>
 
 <body data-conn="offline">
@@ -42,6 +43,7 @@
                 <li class="active" id="btn-nav-local"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-hard-drive"></use></svg>Agente Local</li>
                 <li id="btn-nav-remote"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-globe"></use></svg>Agente Remoto</li>
                 <li id="btn-nav-trash" data-needs-connection><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-trash"></use></svg>Papelera</li>
+                <li id="btn-nav-studio" data-needs-connection><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-user"></use></svg>Mi estudio</li>
                 <li id="btn-publish-settings" data-needs-connection><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-settings"></use></svg>Publicación</li>
             </ul>
 
@@ -205,6 +207,43 @@
                         <button id="btn-ps-cancel" type="button" class="secondary-btn">Descartar cambios</button>
                         <button id="btn-ps-save" type="button" class="primary-btn"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-save"></use></svg>Guardar</button>
                     </div>
+                </div>
+            </div>
+
+            <!-- VISTA: MI ESTUDIO -->
+            <div id="view-studio" class="view-section hidden" data-needs-connection>
+                <div class="hero">
+                    <h1>Mi estudio</h1>
+                    <p>Así verán tus jugadores la pantalla principal del launcher.</p>
+                </div>
+                <div class="st-layout" id="st-layout">
+                <aside class="st-side card">
+                    <div class="st-side-head">
+                        <h3 class="card-title">Vista previa del launcher</h3>
+                        <button id="btn-st-zoom" type="button" class="secondary-btn btn-sm" aria-pressed="false">Ver en grande</button>
+                    </div>
+                    <div id="st-preview" class="st-preview">
+                        <iframe id="st-frame" src="launcher-preview/index.html" sandbox="allow-same-origin" tabindex="-1" title="Vista previa de la página principal del launcher"></iframe>
+                    </div>
+                    <small class="muted">Es la página real del launcher con un pack de ejemplo.</small>
+                </aside>
+                <div class="publish-page">
+                    <section class="card">
+                        <div class="field"><label for="st-name">Nombre</label><input type="text" id="st-name" maxlength="40" /></div>
+                        <div class="field"><label for="st-tagline">Frase</label><input type="text" id="st-tagline" maxlength="90" /></div>
+                        <div class="field"><label for="st-accent">Color principal</label><input type="color" id="st-accent" /></div>
+                        <div class="field"><label for="st-background">Color de fondo</label><input type="color" id="st-background" /></div>
+                        <div class="field"><label for="st-cover">Portada del inicio (PNG o JPG)</label><input type="file" id="st-cover" accept="image/png,image/jpeg" /><small id="st-cover-state" class="muted"></small><button id="btn-st-cover-remove" type="button" class="secondary-btn btn-sm">Quitar portada</button></div>
+                        <div class="field"><label for="st-logo">Logo (PNG o JPG)</label><input type="file" id="st-logo" accept="image/png,image/jpeg" /><small id="st-logo-state" class="muted"></small></div>
+                    </section>
+                    <section class="card">
+                        <h3 class="card-title">Código para tus jugadores</h3>
+                        <div class="row"><code id="st-code"></code><button id="btn-st-copy" type="button" class="secondary-btn btn-sm">Copiar</button></div>
+                    </section>
+                    <div class="publish-actions">
+                        <button id="btn-st-publish" type="button" class="primary-btn">Publicar estudio</button>
+                    </div>
+                </div>
                 </div>
             </div>
 

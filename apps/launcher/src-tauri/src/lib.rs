@@ -208,6 +208,8 @@ pub fn run() {
             instance::profiles::get_minecraft_default_path,
             instance::profiles::fetch_official_modpacks,
             instance::featured::fetch_featured_pack,
+            instance::studio::fetch_studio,
+            instance::studio::set_studio,
             instance::profiles::fetch_neoforge_versions,
             instance::profiles::fetch_forge_versions,
             instance::profiles::cleanup_old_version,

@@ -143,6 +143,50 @@ pub async fn publish_packwiz(
     Ok(())
 }
 
+/// Publica `studio.json` y las imágenes sin tocar los packs.
+pub async fn publish_studio(target: &PublishTarget, local_database_dir: &Path) -> Result<()> {
+    match target {
+        PublishTarget::Ssh {
+            ssh_host,
+            remote_base,
+            web_root,
+        } => {
+            validate_ssh_target(ssh_host, remote_base, web_root).map_err(anyhow::Error::msg)?;
+            let remote_db = format!("{remote_base}/lumineria_database/");
+            rsync(local_database_dir, &remote_db, Some(ssh_host)).await?;
+            let web = sh_quote(web_root);
+            let web_images = sh_quote(&format!("{web_root}/images"));
+            let json = sh_quote(&format!("{remote_base}/lumineria_database/studio.json"));
+            let images = sh_quote(&format!("{remote_base}/lumineria_database/images/."));
+            let cmd = format!(
+                "mkdir -p {web} {web_images} && cp {json} {web}/ && \
+                 (cp -r {images} {web_images}/ 2>/dev/null || true) && chmod -R 755 {web}"
+            );
+            run_remote(&cmd, ssh_host).await?;
+        }
+        PublishTarget::LocalFs { web_root, .. } | PublishTarget::Github { web_root, .. } => {
+            fs::create_dir_all(web_root)
+                .await
+                .with_context(|| format!("no pude crear {}", web_root.display()))?;
+            fs::copy(
+                local_database_dir.join("studio.json"),
+                web_root.join("studio.json"),
+            )
+            .await
+            .context("no pude copiar studio.json al web root")?;
+            let images = local_database_dir.join("images");
+            if images.is_dir() {
+                copy_dir_recursive(&images, &web_root.join("images")).await?;
+            }
+            set_permissions_recursive(web_root, 0o755).await.ok();
+            if let PublishTarget::Github { repo, token, .. } = target {
+                push_to_github(repo, token, web_root, "Publicar estudio").await?;
+            }
+        }
+    }
+    Ok(())
+}
+
 pub async fn unpublish_packwiz(
     target: &PublishTarget,
     local_database_dir: &Path,

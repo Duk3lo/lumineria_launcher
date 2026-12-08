@@ -9,6 +9,7 @@ import { initCreator } from '../features/instances/creator.js';
 import { closeLoginModal, handleOfflineLogin, handleMicrosoftLogin, handleMicrosoftLoginCancel, initAuth, handleAccountButton, closeAccountsModal, handleAddAccount } from '../features/auth/auth.js';
 import { loadExploreModpacks, initExplore } from '../features/explore/explore.js';
 import { initPlayNow, showPlayNow } from '../features/play/playNow.js';
+import { initStudio } from '../features/play/studio.js';
 import { initCloseGuard } from '../ui/closeGuard.js';
 
 async function checkForUpdates() {
@@ -51,6 +52,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         initCreator();
         initExplore();
         initPlayNow();
+        initStudio();
         initInstanceEventListeners();
         initCloseGuard();
         await initSettingsPanel();
@@ -154,3 +156,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         console.error("Error en main.js:", error);
     }
 });
+
+window.addEventListener('blur', () => document.body.classList.add('sin-foco'));
+window.addEventListener('focus', () => document.body.classList.remove('sin-foco'));
