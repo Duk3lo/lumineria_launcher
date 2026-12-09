@@ -58,6 +58,7 @@ jobs:
           key: ${{ matrix.platform }}-${{ matrix.args }}
 
       - name: Install Tauri CLI
+        shell: bash
         run: command -v cargo-tauri >/dev/null 2>&1 || cargo install tauri-cli --locked
 
       - name: Build and Release Tauri app
