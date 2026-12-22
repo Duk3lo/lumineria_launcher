@@ -15,14 +15,15 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - platform: 'macos-latest'
-            args: '--target aarch64-apple-darwin'
-          - platform: 'macos-latest'
-            args: '--target x86_64-apple-darwin'
           - platform: 'ubuntu-22.04'
             args: ''
           - platform: 'windows-latest'
             args: ''
+          # Publicar Linux y Windows antes de esperar capacidad en los runners de macOS.
+          - platform: 'macos-latest'
+            args: '--target x86_64-apple-darwin'
+          - platform: 'macos-latest'
+            args: '--target aarch64-apple-darwin'
 
     runs-on: ${{ matrix.platform }}
 
