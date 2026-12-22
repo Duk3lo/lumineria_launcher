@@ -22,12 +22,10 @@ let baseDirectoryCache = null;
 
 
 export async function loginMicrosoftLegacy() {
-    return sessionStore.set(await invoke('ms_legacy_login'));
+    return invoke('ms_legacy_login');
 }
 
 const AUTO_SYNC_INTERVAL_MS = 24 * 60 * 60 * 1000;
-
-const REFRESH_MARGIN_SECS = 12 * 3600;
 
 function debeSincronizarCatalogo() {
     try {
@@ -40,31 +38,36 @@ function debeSincronizarCatalogo() {
 
 export function sessionNeedsRefresh(session = getAuthSession()) {
     if (!session || session.userType !== 'msa') return false;
-    if (!session.refreshToken) return false;
-    if (!session.expiresAt) return false;
-    return session.expiresAt - Math.floor(Date.now() / 1000) < REFRESH_MARGIN_SECS;
+    return !session.expiresAt || session.expiresAt <= Math.floor(Date.now() / 1000) + 60;
 }
 
 export async function ensureFreshSession() {
     if (!sessionNeedsRefresh()) return getAuthSession();
     const actual = getAuthSession();
-    const renovada = sessionStore.set(await invoke('ms_refresh_session', {
-        refreshToken: actual.refreshToken,
-        authFlow: actual.authFlow,
-    }));
-    // Persiste el token renovado en el almacén de cuentas (upsert).
-    await invoke('add_account', { session: renovada });
+    if (actual.temporary || !actual.refreshToken) throw new Error('Iniciá sesión de nuevo.');
+    const renovada = await restoreAccounts();
+    if (accountId(actual) !== accountId(renovada) || sessionNeedsRefresh(renovada)) {
+        throw new Error('La sesión cambió. Volvé a intentar.');
+    }
     return renovada;
 }
 
 export async function fetchProfiles() {
     const baseDir = await getBaseDirectory();
-    return profilesStore.set(await invoke('load_profiles', { baseDir }));
+    const before = getProfiles();
+    const loaded = await invoke('load_profiles', { baseDir });
+    if (!loaded || Array.isArray(loaded) || typeof loaded !== 'object') throw new Error('Perfiles inválidos.');
+    const current = getProfiles();
+    if (current !== before) {
+        for (const id of Object.keys(before)) if (!Object.hasOwn(current, id)) delete loaded[id];
+        for (const [id, profile] of Object.entries(current)) if (before[id] !== profile) loaded[id] = profile;
+    }
+    return profilesStore.set(loaded);
 }
 export async function saveProfileToDisk(profileId, profileData) {
     const baseDir = await getBaseDirectory();
-    profilesStore.update(p => ({ ...p, [profileId]: profileData }));
     await invoke('save_profile', { baseDir, profileId, profileData });
+    profilesStore.update(p => ({ ...p, [profileId]: profileData }));
 }
 
 export function setProfileSelection(id) {
@@ -146,19 +149,34 @@ function applyStore(store) {
 }
 
 export async function fetchAccounts() {
-    applyStore(await invoke('list_accounts'));
+    const anterior = accountsStore.get();
+    const store = await invoke('list_accounts');
+    if (accountsStore.get() === anterior) applyStore(store);
     return getAccounts();
 }
 
 export async function restoreAccounts() {
-    return applyStore(await invoke('restore_accounts'));
+    const anterior = accountsStore.get();
+    const store = await invoke('restore_accounts');
+    return accountsStore.get() === anterior ? applyStore(store) : getAuthSession();
 }
 
 export async function addAccount(session) {
-    return applyStore(await invoke('add_account', { session }));
+    try {
+        return applyStore(await invoke('add_account', { session }));
+    } catch (error) {
+        if (error.kind !== 'keyring' || session.userType !== 'msa') throw error;
+        const activeId = accountId(session);
+        const accounts = getAccounts().filter(a => accountId(a) !== activeId && !a.temporary);
+        return applyStore({ accounts: [...accounts, { ...session, temporary: true }], activeId });
+    }
 }
 
 export async function removeAccount(id) {
+    if (getAccounts().some(a => accountId(a) === id && a.temporary)) {
+        const accounts = getAccounts().filter(a => accountId(a) !== id);
+        return applyStore({ accounts, activeId: accountId(accounts[0]) });
+    }
     return applyStore(await invoke('remove_account', { id }));
 }
 
@@ -181,8 +199,8 @@ export async function cleanupOldVersion(profileId) {
     return await invoke('cleanup_old_version', { baseDir, profileId });
 }
 
-export async function loginMicrosoftPoll(deviceCode, interval, expiresIn) {
-    return await invoke('ms_login_poll', { deviceCode, interval, expiresIn });
+export async function loginMicrosoftPoll(deviceCode, interval, expiresIn, generation) {
+    return await invoke('ms_login_poll', { deviceCode, interval, expiresIn, generation });
 }
 
 
@@ -235,14 +253,14 @@ export async function syncSingleProfileFromDatabase(id) {
     let changed = false;
     const merged = { ...local, is_official: true };
 
-    const FIELDS_TO_SYNC = ['title', 'mc_version', 'version_id', 'java_version', 'loader_name', 'loader_url', 'loader_version', 'packwiz_url', 'image'];
+    const FIELDS_TO_SYNC = ['bridge', 'title', 'mc_version', 'version_id', 'java_version', 'loader_name', 'loader_url', 'loader_version', 'packwiz_url', 'image'];
 
     const versionChanged = remote.version_id !== local.version_id;
     const loaderChanged = remote.loader_name !== local.loader_name;
     const javaChanged = remote.java_version !== local.java_version;
 
     for (const field of FIELDS_TO_SYNC) {
-        if (remote[field] !== undefined && remote[field] !== local[field]) {
+        if (remote[field] !== undefined && JSON.stringify(remote[field]) !== JSON.stringify(local[field])) {
             merged[field] = remote[field];
             changed = true;
         }

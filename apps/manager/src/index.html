@@ -47,10 +47,6 @@
                 <li id="btn-publish-settings" data-needs-connection><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-settings"></use></svg>Publicación</li>
             </ul>
 
-            <div class="stack">
-                <button id="btn-new-server" class="primary-btn btn-block" data-needs-connection><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-plus"></use></svg>Crear servidor</button>
-            </div>
-
             <div class="sidebar-footer">
                 <div class="account-row">
                     <div class="account-btn">
@@ -250,9 +246,17 @@
             <!-- VISTA: LISTA DE SERVIDORES (GRID) -->
             <div id="view-grid" class="view-section hidden" data-needs-connection>
                 <div class="hero">
-                    <h1>Tus Servidores</h1>
-                    <button id="btn-refresh-list" class="secondary-btn" style="margin-bottom: 15px;"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-refresh-cw"></use></svg>Actualizar
-                        Lista</button>
+                    <h1>Biblioteca</h1>
+                    <div class="library-create" role="group" aria-label="Crear proyecto">
+                        <button id="btn-new-server" class="primary-btn" data-needs-connection><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-plus"></use></svg>Crear servidor</button>
+                        <button id="btn-new-pack" class="primary-btn" data-needs-connection><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-plus"></use></svg>Crear modpack</button>
+                    </div>
+                    <div class="row library-controls">
+                        <button id="library-all" class="secondary-btn" aria-pressed="true">Todo</button>
+                        <button id="library-packs" class="secondary-btn" aria-pressed="false">Modpacks</button>
+                        <button id="library-servers" class="secondary-btn" aria-pressed="false">Servidores</button>
+                        <button id="btn-refresh-list" class="secondary-btn"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-refresh-cw"></use></svg>Actualizar lista</button>
+                    </div>
                     <div id="server-grid" class="profiles-grid"></div>
                 </div>
             </div>
@@ -265,6 +269,26 @@
                         <button id="btn-back-grid" class="btn-ghost btn-sm"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-arrow-left"></use></svg>Volver</button>
                     </div>
 
+                    <section id="project-mode" class="friends-card hidden">
+                        <div class="row">
+                            <label for="mode-select">Tipo de instancia</label>
+                            <select id="mode-select"></select>
+                            <button id="mode-apply" class="primary-btn btn-sm" disabled>Aplicar</button>
+                        </div>
+                        <p id="mode-help" role="status"></p>
+                    </section>
+                    <div id="pack-toolbar" class="toolbar hidden">
+                        <button id="pack-create-server" class="primary-btn">Crear servidor independiente</button>
+                        <button id="pack-share" class="secondary-btn">Exportar o compartir</button>
+                        <button id="pack-publish" class="secondary-btn">Publicar</button>
+                    </div>
+                    <details class="friends-card">
+ <summary>Jugar juntos</summary>
+ <select id="friends-mode" aria-label="Forma de conexión"><option value="mixed">Cuentas Microsoft y locales</option><option value="lan">Misma red · LAN</option><option value="tailscale">Tailscale · red privada</option><option value="zerotier">ZeroTier · red privada</option><option value="e4mc">e4mc · abrir mundo por Internet</option><option value="essential">Essential · invitar amigos</option></select>
+ <p id="friends-help" role="status"></p>
+ <button type="button" class="secondary-btn hidden" id="friends-link">Abrir guía</button>
+
+ </details>
                     <div class="server-head">
                         <h1 id="detail-title">Nombre del Servidor</h1>
                         <span id="detail-badge" class="chip">Paper 1.20.1</span>
@@ -438,6 +462,7 @@
                                             <option value="updated">Actualizados</option>
                                         </select>
                                     </div>
+                                    <button id="btn-import-local-pack" class="secondary-btn btn-sm hidden" type="button">Importar .mrpack o .skpack</button>
                                     <p id="pw-discover-status" class="pw-discover-status muted" role="status" aria-live="polite"></p>
                                     <div id="pw-discover-grid" class="pw-discover-grid" aria-busy="false"></div>
                                     <div class="toolbar pw-discover-more">
@@ -470,6 +495,26 @@
         <h3 class="card-title"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-globe"></use></svg>Destino de publicación</h3>
         <p class="card-desc">Dónde se publica el modpack para los jugadores. Se configura en Config. de publicación.</p>
         <div class="stack">
+            <details>
+                <summary id="invite-summary">Exportar o compartir por código</summary>
+                <div class="row">
+                    <button id="project-file" class="secondary-btn" disabled>Guardar este pack como .mrpack</button>
+                    <button id="project-code" class="primary-btn" disabled>Generar código de este pack</button>
+                </div>
+                <p id="project-status" role="status"></p>
+                <p class="card-desc">Los códigos se guardan en el agente sin subir el pack a GitHub. Espacio temporal compartido de 256 MiB. Los códigos usan la duración y los canjes seleccionados abajo. Hasta 40 MiB, incluidos los mods propios que podés distribuir. Requiere el servidor web del agente con HTTPS. Los códigos mantienen su vencimiento y sus canjes al reiniciar.</p>
+                <div class="row">
+                    <label>Duración <select id="invite-hours"><option value="1">1 hora</option><option value="24">24 horas</option><option value="168" selected>7 días</option></select></label>
+                    <label>Canjes <select id="invite-uses"><option value="0">Sin límite</option><option value="1">1</option><option value="5">5</option><option value="20">20</option></select></label>
+                    <button id="invite-new" class="primary-btn btn-sm">Elegir archivo y compartir</button>
+                </div>
+                <div class="row invite-actions"><input class="grow" id="invite-code" placeholder="LUM-…" aria-label="Código de invitación" maxlength="30" autocomplete="off">
+                    <button class="secondary-btn btn-sm" id="invite-copy" disabled>Copiar código</button>
+                    <button class="secondary-btn btn-sm" id="invite-check">Consultar</button>
+                    <button class="secondary-btn btn-sm" id="invite-revoke">Revocar</button>
+                </div>
+                <p id="invite-status" role="status" class="card-desc"></p>
+            </details>
             <div class="row">
                 <span id="pub-dest-text" class="grow">Sin datos todavía</span>
                 <span id="pub-dest-state" class="chip">Comprobando…</span>
@@ -484,9 +529,11 @@
     <!-- PUBLICAR ESTE PACK -->
     <div class="card">
         <h3 class="card-title"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-upload"></use></svg>Publicar este pack</h3>
-        <p class="card-desc">Publica el modpack de este servidor para que los jugadores lo descarguen desde el launcher.</p>
+        <p class="card-desc">El pack se guarda localmente hasta que publiques. El catálogo es público. Quitar una publicación conserva el proyecto local.</p>
         <div class="stack">
             <div class="stack">
+                <label><input type="checkbox" id="pw-visible" checked> Mostrar en el catálogo del launcher al publicar</label>
+                <small id="pw-intent" class="muted">Revisá el destino antes de publicar.</small>
                 <label for="pw-publish-input">Carpeta pública</label>
                 <input type="text" id="pw-publish-input" placeholder="lumineria_1_21">
                 <small class="muted">Nombre de la carpeta del modpack en la web, por ejemplo lumineria_1_21.</small>
@@ -500,6 +547,11 @@
             </div>
 
             <div class="stack">
+                <div class="row">
+                    <label>Puente de eventos
+                    <select id="pw-bridge"><option value="">Conservar configuración</option><option value="disabled">Desactivado</option><option value="optional">Opcional</option><option value="required">Obligatorio en el launcher</option></select></label>
+                </div>
+                <small class="muted" id="bridge-status"></small>
                 <div class="row">
                     <input type="checkbox" id="pw-publish-featured">
                     <label for="pw-publish-featured">Destacado en "Jugar ahora"</label>
@@ -545,6 +597,11 @@
         </div>
 
         <h4 class="pv-sub">Comprobaciones</h4>
+        <div id="pv-quota" hidden>
+            <label for="pv-usage" id="pv-weight"></label>
+            <progress id="pv-usage" style="width:100%"></progress>
+            <button type="button" class="secondary-btn btn-sm" id="pv-share">Exportar o compartir sin GitHub</button>
+        </div>
         <ul class="pv-checks" id="pv-checks"></ul>
 
         <h4 class="pv-sub">Enlaces públicos</h4>
@@ -845,7 +902,7 @@
                 <section class="creator-section">
                     <div class="creator-section-title">1 · General</div>
                     <div class="field">
-                        <label for="new-name">Nombre del servidor</label>
+                        <label for="new-name">Nombre del proyecto</label>
                         <input type="text" id="new-name" placeholder="smp-mods" autocomplete="off" />
                         <div class="id-preview">ID: <code id="new-id-preview">—</code></div>
                     </div>
@@ -890,7 +947,7 @@
                     <div class="tile-grid" id="runtime-tiles">
                         <button type="button" class="tile" data-value="container"><div class="tile-title"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-package"></use></svg>Contenedor</div><div class="tile-desc">podman / docker, aislado</div></button>
                         <button type="button" class="tile" data-value="process"><div class="tile-title"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-terminal"></use></svg>Java directo</div><div class="tile-desc">Sin contenedores</div></button>
-                        <button type="button" class="tile" data-value="pack_only"><div class="tile-title"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-archive"></use></svg>Solo pack</div><div class="tile-desc">El servidor está en otro sitio</div></button>
+                        <button type="button" class="tile" data-value="pack_only"><div class="tile-title"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-archive"></use></svg>Solo pack</div><div class="tile-desc">Crear sin servidor</div></button>
                     </div>
                     <select id="new-runtime" class="hidden-select" aria-hidden="true" tabindex="-1">
                         <option value="container">Contenedor</option>
@@ -916,8 +973,8 @@
                         </div>
                     </div>
                     <div class="switch-row" style="margin-top:12px;">
-                        <div class="switch-text"><strong>Online mode</strong><br><small>Solo cuentas premium (verifica con Mojang)</small></div>
-                        <label class="switch"><input type="checkbox" id="new-online-mode" /><span class="slider"></span></label>
+                        <div class="switch-text"><strong>Online mode</strong><br><small>Verifica cuentas Microsoft. Si admitís cuentas locales, usá una red privada y autenticación propia. El nombre por sí solo no verifica la identidad.</small></div>
+                        <label class="switch"><input type="checkbox" id="new-online-mode" checked /><span class="slider"></span></label>
                     </div>
                 </section>
             </div>

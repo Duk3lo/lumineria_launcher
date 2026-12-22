@@ -797,6 +797,53 @@ mod tests {
         }
 
         #[tokio::test]
+        #[ignore = "Usa un registro global de runtimes aislado"]
+        async fn puerto_compartido_concurrente() {
+            use crate::runtime::{check_port, Runtimes, RUNTIMES, STARTS};
+            let root = tempfile::tempdir().unwrap();
+            for id in ["uno", "dos"] {
+                let dir = root.path().join(id);
+                std::fs::create_dir(&dir).unwrap();
+                std::fs::write(
+                    dir.join("server.env"),
+                    "SERVER_PORT=25565\nRUNTIME=process\n",
+                )
+                .unwrap();
+            }
+            let rt = ProcessRuntime::new(root.path());
+            RUNTIMES
+                .set(Runtimes {
+                    root: root.path().to_owned(),
+                    container: None,
+                    process: rt.clone(),
+                })
+                .unwrap();
+            let launch = |id| {
+                let rt = rt.clone();
+                async move {
+                    let _guard = STARTS.lock().await;
+                    check_port(id).await?;
+                    rt.spawn(id, shell("read line"), "stop").await
+                }
+            };
+            let (a, b) = tokio::join!(launch("uno"), launch("dos"));
+            assert_ne!(a.is_ok(), b.is_ok());
+            let (running, waiting) = if a.is_ok() {
+                ("uno", "dos")
+            } else {
+                ("dos", "uno")
+            };
+            assert!(check_port(waiting)
+                .await
+                .unwrap_err()
+                .to_string()
+                .contains(running));
+            rt.stop(running).await.unwrap();
+            launch(waiting).await.unwrap();
+            rt.stop(waiting).await.unwrap();
+        }
+
+        #[tokio::test]
         async fn console_roundtrip_and_clean_stop() {
             let root = tempfile::tempdir().unwrap();
             std::fs::create_dir(root.path().join("srv")).unwrap();

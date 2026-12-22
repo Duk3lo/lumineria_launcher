@@ -98,7 +98,7 @@ pub async fn install_fabric(
     let args = fabric_installer_args(mc_version, loader_version, max_ram);
     let reused = super::cache::seed_libraries(dest_dir).await;
     log_cache(tx, server_id, reused);
-    let output = run_java(server_id, dest_dir, java_major, &args).await?;
+    let output = run_java(dest_dir, java_major, &args).await?;
     if !output.status.success() {
         bail!("Fallo en la ejecución de fabric-installer.");
     }
@@ -172,7 +172,7 @@ pub async fn install_mod_installer(
             });
         }
 
-        let output = run_java(server_id, dest_dir, java_major, &args).await?;
+        let output = run_java(dest_dir, java_major, &args).await?;
 
         let joined: String = String::from_utf8_lossy(&output.stdout)
             .lines()
@@ -235,7 +235,6 @@ fn log_cache(tx: &mpsc::UnboundedSender<ServerEvent>, server_id: &str, reused: u
 
 /// Ejecuta `java <args>` en `dest_dir` con el runtime del servidor.
 pub(super) async fn run_java(
-    server_id: &str,
     dest_dir: &Path,
     java_major: u32,
     args: &[String],
@@ -246,7 +245,7 @@ pub(super) async fn run_java(
         java_major,
         args,
     };
-    Ok(runtime::for_server(server_id).await?.run_java(&job).await?)
+    Ok(runtime::for_dir(dest_dir).await?.run_java(&job).await?)
 }
 
 async fn find_launch_jar(dest_dir: &Path) -> Result<String> {

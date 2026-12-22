@@ -1,3 +1,4 @@
+import { placeholders } from '../../ui/loading.js';
 import { invoke } from '../../core/tauri.js';
 import { getInstanceDir } from '../../core/state.js';
 import { createEl } from '../../core/domSafety.js';
@@ -107,7 +108,7 @@ async function loadPage({ reset }) {
     browse.loading = true;
 
     if (reset) {
-        els.grid.replaceChildren();
+        if (!els.grid.childElementCount) els.grid.replaceChildren(...placeholders(6, 'tile'));
         setStatus('Cargando mods…');
         els.more.classList.add('hidden');
     } else {
@@ -149,6 +150,7 @@ async function loadPage({ reset }) {
         browse.failedReset = reset;
         console.error('Error al buscar mods:', e);
         if (reset) {
+            if (els.grid.querySelector('.loading-tile')) els.grid.replaceChildren();
             setStatus(`No se pudieron cargar los mods: ${e}`, { retry: true });
         } else {
             updateMoreButton();

@@ -254,6 +254,7 @@ async function createInstance() {
 
         let newProfile = {
             title: name,
+            java_auto: true,
             mc_version: mcVersion,
             loader_name: LOADER_DISPLAY_NAMES[type] || type,
             image: 'assets/logo.png',

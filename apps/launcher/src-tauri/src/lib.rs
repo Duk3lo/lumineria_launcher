@@ -1,3 +1,4 @@
+mod appearance;
 mod auth;
 mod config;
 mod discord;
@@ -23,7 +24,7 @@ pub struct AppState {
     pub discord: discord::DiscordHandle,
     pub ipc_port: u16,
     pub preparing_cancel: Arc<Mutex<HashMap<String, Arc<std::sync::atomic::AtomicBool>>>>,
-    pub ms_login_cancel: Arc<std::sync::atomic::AtomicBool>,
+    pub ms_login_generation: std::sync::atomic::AtomicU64,
 }
 #[cfg(debug_assertions)]
 fn prevent_default() -> tauri::plugin::TauriPlugin<tauri::Wry> {
@@ -103,6 +104,7 @@ pub fn run() {
     dotenvy::dotenv().ok();
     tauri::Builder::default()
         .plugin(prevent_default())
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let discord_handle = discord::spawn_discord_worker();
             let discord_for_ipc = discord_handle.clone();
@@ -129,7 +131,7 @@ pub fn run() {
                 discord: discord_handle,
                 ipc_port,
                 preparing_cancel: Arc::new(Mutex::new(HashMap::new())),
-                ms_login_cancel: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+                ms_login_generation: std::sync::atomic::AtomicU64::new(0),
             });
             Ok(())
         })
@@ -155,11 +157,18 @@ pub fn run() {
             get_default_path,
             ensure_dir,
             open_folder,
+            appearance::minecraft_appearance,
+            appearance::ely_skins,
+            appearance::ely_texture,
+            appearance::texture_png,
+            instance::library::instance_library,
+            instance::library::add_datapack,
             kill_instance,
             running_instance_ids,
             exit_app,
             // --- Java ---
             java::recommended_java,
+            java::installed_java_major,
             java::verify_and_get_java,
             java::download_java_command,
             // --- Settings ---
@@ -193,13 +202,20 @@ pub fn run() {
             // --- Instance ---
             instance::status::get_instance_status,
             instance::mods::list_mods,
+            instance::batch::batch_content,
+            instance::batch::import_jar,
             instance::mods::toggle_mod,
             instance::mods::list_resource_packs,
             instance::mods::toggle_resource_pack,
+            instance::mods::remove_content,
+            instance::mods::import_content,
+            instance::mods::search_content,
+            instance::mods::install_content,
             instance::reset::reset_instance_libraries,
             // --- Profiles ---
             instance::profiles::load_launcher_config,
             instance::profiles::save_launcher_config,
+            instance::bridge::prepare_bridge,
             instance::profiles::load_profiles,
             instance::profiles::save_profile,
             instance::profiles::delete_profile,
@@ -229,6 +245,12 @@ pub fn run() {
             instance::user_mods::remove_user_mod,
             instance::modpack::modrinth_search_modpacks,
             instance::modpack::install_modrinth_modpack,
+            instance::modpack::import_modpack,
+            instance::maintenance::maintain_pack,
+            instance::maintenance::finish_pack,
+            instance::export::preview_pack,
+            instance::export::export_pack,
+            instance::export::open_export_folder,
             // --- GPU ---
             gpu::gpu_tier_label,
             gpu::get_gpu_info,

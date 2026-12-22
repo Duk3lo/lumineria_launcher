@@ -223,6 +223,9 @@ pub(crate) async fn list_mods(
         let packwiz_dir = root_clone.join(&id).join("packwiz");
         let files_list = collect_mods_with_sides(&packwiz_dir).await;
         let _ = tx_clone.send(ServerEvent::PackwizModsList {
+            quota: crate::github::pack_quota(&packwiz_dir)
+                .map_err(|e| tracing::warn!("No se pudo calcular la cuota: {e}"))
+                .ok(),
             id,
             mods: files_list,
         });

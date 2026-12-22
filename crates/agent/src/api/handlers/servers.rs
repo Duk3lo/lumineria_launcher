@@ -231,40 +231,6 @@ pub(crate) async fn set_port(
     let tx_clone = tx.clone();
     let root_clone = state.root.clone();
     tokio::spawn(async move {
-        // ¿Otro servidor ya está usando este puerto?
-        if let Ok(mut entries) = tokio::fs::read_dir(&*root_clone).await {
-            while let Ok(Some(entry)) = entries.next_entry().await {
-                let path = entry.path();
-                if !path.is_dir() {
-                    continue;
-                }
-                let other_id = path
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or_default()
-                    .to_string();
-                if other_id == id {
-                    continue;
-                }
-                let other_env = path.join("server.env");
-                if let Ok(data) = tokio::fs::read_to_string(&other_env).await {
-                    let used_port = data
-                        .lines()
-                        .find_map(|l| l.strip_prefix("SERVER_PORT="))
-                        .map(|v| v.trim().trim_matches('"').to_string())
-                        .and_then(|v| v.parse::<u16>().ok());
-                    if used_port == Some(port) {
-                        let _ = tx_clone.send(ServerEvent::Error {
-                            message: format!(
-                                "❌ El puerto {port} ya está en uso por el servidor '{other_id}'."
-                            ),
-                        });
-                        return;
-                    }
-                }
-            }
-        }
-
         let dest_dir = root_clone.join(&id);
 
         if let Err(e) =
@@ -277,21 +243,33 @@ pub(crate) async fn set_port(
             return;
         }
 
+        let notice = crate::docker::discovery::port_notice(&root_clone, &id, port);
         let server_type = read_server_type(&root_clone, &id).await.unwrap_or_default();
 
         if server_type == "velocity" {
             let _ = tx_clone.send(ServerEvent::Ack {
                 ok: true,
-                message: Some(
-                    "Puerto guardado. Se aplica en velocity.toml al iniciar/reiniciar el proxy."
-                        .into(),
-                ),
+                message: Some(format!(
+                    "Puerto guardado. Se aplica al reiniciar el proxy.{notice}"
+                )),
             });
             return;
         }
 
         let props_path = dest_dir.join("server.properties");
-        if let Ok(content) = tokio::fs::read_to_string(&props_path).await {
+        let content = match tokio::fs::read_to_string(&props_path).await {
+            Ok(content) => Some(content),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => {
+                let _ = tx_clone.send(ServerEvent::Error {
+                    message: format!(
+                        "Puerto guardado en server.env, pero no pude leer server.properties: {e}"
+                    ),
+                });
+                return;
+            }
+        };
+        if let Some(content) = content {
             let mut found_port = false;
             let mut found_query = false;
             let new_lines: Vec<String> = content
@@ -315,14 +293,19 @@ pub(crate) async fn set_port(
             if !found_query {
                 new_content.push_str(&format!("query.port={port}\n"));
             }
-            let _ = tokio::fs::write(&props_path, new_content).await;
+            if let Err(e) = tokio::fs::write(&props_path, new_content).await {
+                let _ = tx_clone.send(ServerEvent::Error {
+                    message: format!("Puerto guardado en server.env, pero no pude actualizar server.properties: {e}"),
+                });
+                return;
+            }
         }
 
         let _ = tx_clone.send(ServerEvent::Ack {
             ok: true,
-            message: Some(
-                "Puerto guardado en server.properties. Se aplica al reiniciar el servidor.".into(),
-            ),
+            message: Some(format!(
+                "Puerto guardado. Se aplica al reiniciar el servidor.{notice}"
+            )),
         });
     });
 }
@@ -340,4 +323,48 @@ pub(crate) fn run_action(
         Err(e) => e.to_event(&format!("{id}: ")),
     };
     let _ = tx.send(event);
+}
+
+#[tokio::test]
+async fn guardar_puerto_repetido_avisa_y_aplica() {
+    use crate::publisher::PublishTarget;
+    let root = tempfile::tempdir().unwrap();
+    for (id, port) in [("uno", 25565), ("dos", 25566)] {
+        let dir = root.path().join(id);
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(dir.join("server.env"), format!("SERVER_PORT={port}\n")).unwrap();
+        std::fs::write(
+            dir.join("server.properties"),
+            format!("server-port={port}\n"),
+        )
+        .unwrap();
+    }
+    let state = AppState {
+        root: root.path().to_owned().into(),
+        publish_target: tokio::sync::RwLock::new(PublishTarget::LocalFs {
+            base_path: root.path().to_owned(),
+            web_root: root.path().join("web"),
+        })
+        .into(),
+        local_web_root: root.path().join("web").into(),
+        domain: Default::default(),
+        token: Default::default(),
+        busy: Default::default(),
+        activity: tokio::sync::broadcast::channel(2).0,
+    };
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    set_port(&state, &tx, "dos".into(), 25565).await;
+    drop(tx);
+    assert!(
+        matches!(rx.recv().await,Some(ServerEvent::Ack{ok:true,message:Some(text)}) if text.contains("uno"))
+    );
+    assert_eq!(
+        crate::docker::discovery::port_peers(root.path(), "uno", 25565).unwrap(),
+        ["dos"]
+    );
+    assert!(
+        std::fs::read_to_string(root.path().join("dos/server.properties"))
+            .unwrap()
+            .contains("server-port=25565")
+    );
 }

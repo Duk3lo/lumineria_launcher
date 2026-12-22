@@ -1,8 +1,9 @@
 import {
     getAccounts, getActiveAccountId, getAuthSession, accountId,
     loginOffline, loginMicrosoftStart, loginMicrosoftPoll, loginMicrosoftLegacy, cancelMicrosoftLogin,
-    fetchAccounts, restoreAccounts, addAccount, removeAccount, setActiveAccount,
+    fetchAccounts, addAccount, removeAccount, setActiveAccount,
 } from '../../core/state.js';
+import { openExternal, listen } from '../../core/tauri.js';
 import { updateStatus } from '../../ui/ui.js';
 import { showConfirm } from '../../ui/dialogs.js';
 import { icon } from '../../core/icons.js';
@@ -24,23 +25,30 @@ const USERNAME_REGEX = /^[A-Za-z0-9_]{3,16}$/;
 
 let countdownInterval = null;
 let msLoginInProgress = false;
+let loginAttempt = 0;
+let pendingCancel = null;
+let activeGeneration = null;
 let volverASelector = false;
+let retryAccounts = false;
+
+export function initLoginProgress() {
+    void listen('ms-login-progress', ({ payload: [generation, message] }) => {
+        if (msLoginInProgress && generation === activeGeneration) {
+            setLoginMessage(message);
+        }
+    }).catch(() => updateStatus('No se pudo mostrar el progreso de Microsoft.'));
+}
 
 export async function initAuth() {
+    renderAccountUI();
     try {
         await fetchAccounts();
-    } catch (e) {
-        console.warn('No se pudieron leer las cuentas:', e);
-        updateStatus('Error al leer cuentas guardadas.');
+        retryAccounts = false;
+    } catch {
+        retryAccounts = true;
+        updateStatus('No se pudieron leer las cuentas. Pulsá Iniciar sesión para reintentar.');
         return;
     }
-
-    try {
-        await restoreAccounts();
-    } catch (e) {
-        console.warn('No se pudo renovar la sesión activa:', e);
-    }
-
     renderAccountUI();
     if (getAuthSession()) {
         updateStatus(`Sesión iniciada como ${getAuthSession().username} (${tipoDeCuenta(getAuthSession())})`);
@@ -48,6 +56,7 @@ export async function initAuth() {
 }
 
 function tipoDeCuenta(session) {
+    if (session.temporary) return 'sesión temporal';
     if (session.userType !== 'msa') return 'no premium';
     return session.ownsMinecraft ? 'premium' : 'sin licencia';
 }
@@ -131,7 +140,8 @@ function renderAccountsList() {
     }
 }
 
-export function handleAccountButton() {
+export async function handleAccountButton() {
+    if (retryAccounts) await initAuth();
     if (getAccounts().length) {
         openAccountsModal();
     } else {
@@ -205,10 +215,9 @@ export function openLoginModal() {
 }
 
 export function closeLoginModal() {
+    loginAttempt++;
     if (msLoginInProgress) {
-        cancelMicrosoftLogin();
-        stopCountdown();
-        setMsLoginUiState(false);
+        void handleMicrosoftLoginCancel();
     }
     loginModal?.classList.add('hidden');
     if (volverASelector) {
@@ -225,6 +234,11 @@ function setLoginMessage(message, isError = false) {
 
 function startCountdown(expiresIn) {
     stopCountdown();
+    const timer = document.getElementById('login-time');
+    if (timer) {
+        timer.max = expiresIn;
+        timer.classList.remove('hidden');
+    }
     let remaining = expiresIn;
     updateCountdownText(remaining);
     countdownInterval = setInterval(() => {
@@ -239,6 +253,8 @@ function startCountdown(expiresIn) {
 
 function updateCountdownText(remaining) {
     if (!msCountdown) return;
+    const timer = document.getElementById('login-time');
+    if (timer) timer.value = remaining;
     const mins = Math.floor(remaining / 60);
     const secs = remaining % 60;
     msCountdown.innerText = `Expira en ${mins}:${secs.toString().padStart(2, '0')}`;
@@ -249,16 +265,30 @@ function stopCountdown() {
         clearInterval(countdownInterval);
         countdownInterval = null;
     }
+    document.getElementById('login-time')?.classList.add('hidden');
     if (msCountdown) msCountdown.innerText = '';
 }
 
 function setMsLoginUiState(inProgress) {
     msLoginInProgress = inProgress;
+    const offline = document.getElementById('login-offline-btn');
+    if (offline) offline.disabled = inProgress;
+    if (!inProgress) {
+        activeGeneration = null;
+        document.getElementById('login-device')?.classList.add('hidden');
+        const code = document.getElementById('login-code');
+        if (code) code.value = '';
+        for (const id of ['login-copy', 'login-browser']) {
+            const btn = document.getElementById(id);
+            if (btn) btn.onclick = null;
+        }
+    }
     if (msLoginBtn) msLoginBtn.classList.toggle('hidden', inProgress);
     if (msCancelBtn) msCancelBtn.classList.toggle('hidden', !inProgress);
 }
 
 export async function handleOfflineLogin(username) {
+    if (msLoginInProgress) return;
     const trimmed = (username || '').trim();
 
     if (!trimmed) {
@@ -273,11 +303,57 @@ export async function handleOfflineLogin(username) {
     }
 
     try {
+        const attempt = ++loginAttempt;
         const session = await loginOffline(trimmed);
+        if (attempt !== loginAttempt) return;
         await finishLogin(session);
     } catch (e) {
         setLoginMessage(`Error: ${e}`, true);
     }
+}
+
+function showDevice(info, attempt) {
+    const allowed = [
+        'https://www.microsoft.com/link',
+        'https://microsoft.com/link',
+        'https://microsoft.com/devicelogin',
+        'https://www.microsoft.com/devicelogin',
+        'https://login.microsoftonline.com/common/oauth2/deviceauth',
+    ];
+    const url = info.verificationUri?.replace(/\/$/, '');
+    if (!allowed.includes(url) || !info.userCode) throw new Error('Enlace o código de Microsoft no válido.');
+    const openBrowser = async () => {
+        try {
+            await openExternal(url);
+        } catch {
+            if (attempt === loginAttempt) setLoginMessage('Abrí ' + url + ' e ingresá el código.');
+        }
+    };
+    const copy = document.getElementById('login-copy');
+    const browser = document.getElementById('login-browser');
+    const code = document.getElementById('login-code');
+    if (code && copy && browser) {
+        code.value = info.userCode;
+        code.onclick = () => code.select();
+        copy.textContent = 'Copiar código';
+        copy.classList.remove('copied');
+        copy.onclick = async () => {
+            try {
+                await navigator.clipboard.writeText(code.value);
+                if (attempt === loginAttempt) {
+                    copy.classList.add('copied');
+                    copy.textContent = '✓ Copiado';
+                }
+            } catch {
+                code.select();
+                setLoginMessage('Copiá el código seleccionado y pegalo en Microsoft.');
+            }
+        };
+        browser.onclick = openBrowser;
+        document.getElementById('login-device').classList.remove('hidden');
+    }
+    setLoginMessage('Ingresá este código en ' + url + '. Al autorizar, la sesión se iniciará automáticamente.');
+    void openBrowser();
 }
 
 export async function handleMicrosoftLogin() {
@@ -287,50 +363,57 @@ export async function handleMicrosoftLogin() {
     }
     if (msLoginInProgress) return;
 
-    let info;
+    const attempt = ++loginAttempt;
+    setMsLoginUiState(true);
+    setLoginMessage('Conectando con Microsoft…');
     try {
-        info = await loginMicrosoftStart();
-    } catch (e) {
-        if (String(e).includes('no reconoce el client_id')) {
-            await microsoftLegacyLogin();
-            return;
+        let session;
+        let info;
+        try {
+            if (pendingCancel) await pendingCancel;
+            if (attempt !== loginAttempt) return;
+            info = await loginMicrosoftStart();
+        } catch (error) {
+            if (attempt !== loginAttempt) return;
+            if (!String(error).includes('no reconoce el client_id')) throw error;
+            setLoginMessage('Continuá en la ventana de Microsoft. Al terminar volverás al launcher.');
+            session = await loginMicrosoftLegacy();
         }
-        setLoginMessage(`Error: ${e}`, true);
-        return;
-    }
-
-    try {
-        setLoginMessage(`Andá a ${info.verificationUri} e ingresá el código: ${info.userCode}`);
-        setMsLoginUiState(true);
-        startCountdown(info.expiresIn);
-
-        const session = await loginMicrosoftPoll(info.deviceCode, info.interval, info.expiresIn);
+        if (attempt !== loginAttempt) return;
+        if (info) {
+            activeGeneration = info.generation;
+            showDevice(info, attempt);
+            startCountdown(info.expiresIn);
+            session = await loginMicrosoftPoll(info.deviceCode, info.interval, info.expiresIn, info.generation);
+        }
+        if (attempt !== loginAttempt) return;
         stopCountdown();
         setMsLoginUiState(false);
         await finishLogin(session);
-    } catch (e) {
+    } catch (error) {
+        if (attempt !== loginAttempt) return;
         stopCountdown();
         setMsLoginUiState(false);
-        setLoginMessage(`Error: ${e}`, true);
-    }
-}
-
-async function microsoftLegacyLogin() {
-    setLoginMessage('Abriendo la ventana de Microsoft...');
-    try {
-        const session = await loginMicrosoftLegacy();
-        await finishLogin(session);
-    } catch (e) {
-        setLoginMessage(`Error: ${e}`, true);
+        if (msLoginBtn) msLoginBtn.textContent = 'Reintentar con Microsoft';
+        setLoginMessage(`Error: ${error}`, true);
     }
 }
 
 export async function handleMicrosoftLoginCancel() {
     if (!msLoginInProgress) return;
-    await cancelMicrosoftLogin();
+    const attempt = ++loginAttempt;
     stopCountdown();
     setMsLoginUiState(false);
     setLoginMessage('Inicio de sesión cancelado.');
+    const cancellation = pendingCancel ?? cancelMicrosoftLogin();
+    pendingCancel = cancellation;
+    try {
+        await cancellation;
+    } catch {
+        if (attempt === loginAttempt) setLoginMessage('Se descartó el acceso, pero no se pudo detener la consulta.', true);
+    } finally {
+        if (pendingCancel === cancellation) pendingCancel = null;
+    }
 }
 
 async function finishLogin(session) {
@@ -343,10 +426,19 @@ async function finishLogin(session) {
     closeLoginModal();
 
     renderAccountUI();
+    if (getAuthSession()?.temporary) {
+        updateStatus('Sesión temporal. Desbloqueá el llavero e iniciá sesión de nuevo para guardarla.');
+        return;
+    }
     updateStatus(yaEstaba
         ? `Sesión renovada como ${session.username} (${tipoDeCuenta(session)})`
         : `Sesión iniciada como ${session.username} (${tipoDeCuenta(session)})`);
 }
+
+document.addEventListener('lumineria:renew-login', () => {
+    openLoginModal();
+    setLoginMessage('Volvé a autorizar la cuenta de Microsoft para jugar.');
+});
 
 document.addEventListener('lumineria:require-login', () => {
     handleAccountButton();

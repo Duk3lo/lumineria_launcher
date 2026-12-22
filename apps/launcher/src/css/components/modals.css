@@ -153,3 +153,18 @@
 .modal-close .icon { width: 20px; height: 20px; }
 .account-item-check .icon, .account-item-remove .icon { width: 18px; height: 18px; }
 .account-item-remove { display: inline-flex; align-items: center; justify-content: center; }
+
+#login-modal .modal-box { max-height: 90vh; overflow-y: auto; }
+#login-status { overflow-wrap: anywhere; }
+#login-status:empty { display: none; }
+#login-device { display: grid; gap: 12px; }
+#login-code { font: bold 1.4rem monospace; text-align: center; letter-spacing: .12em; width: 100%; user-select: text; }
+#login-device button { flex: 1; padding: 10px 6px; }
+#batch-list { overflow-y: auto; min-height: 90px; max-height: 36vh; }
+#batch-target { flex: 1; min-width: 140px; max-width: 100%; }
+#batch-modal [data-action="remove"] { color: var(--danger); }
+#app-dialog-overlay { z-index: 120; }
+#app-dialog-message { max-height: 45vh; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pack-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.pack-options button { min-height: 54px; }
+#new-instance-modal .modal-box { max-height: 94vh; overflow-y: auto; }

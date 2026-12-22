@@ -61,7 +61,7 @@ pub async fn sync_server_mods(
         "server".into(),
         pack_toml_url.into(),
     ];
-    let result = run_java(id, dest_dir, 21, &args).await;
+    let result = run_java(dest_dir, 21, &args).await;
     let _ = fs::remove_file(&bootstrap_in_server).await;
     let output = result.context("no pude ejecutar packwiz-installer")?;
 

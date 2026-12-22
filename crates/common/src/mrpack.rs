@@ -258,10 +258,66 @@ pub fn open_pack<R: Read + Seek>(reader: R) -> Result<zip::ZipArchive<R>, String
     Ok(archive)
 }
 
+/// SKlauncher 4 usa nombres distintos para las dependencias y el tamaño de cada descarga.
+fn sk_index(text: &str) -> Result<String, String> {
+    use serde_json::{json, Value};
+    let mut manifest: Value =
+        serde_json::from_str(text).map_err(|e| format!("Índice SKpack inválido: {e}"))?;
+    if manifest["formatVersion"] != 1 || manifest["game"] != "minecraft" {
+        return Err("Versión de SKpack no admitida.".into());
+    }
+    let mc = &manifest["minecraft"];
+    let mut deps = json!({"minecraft":mc["minecraftVersion"]});
+    let loader = match mc["gameType"].as_str() {
+        Some("vanilla") => None,
+        Some("fabric") => Some("fabric-loader"),
+        Some("forge") => Some("forge"),
+        Some("neoforge") => Some("neoforge"),
+        _ => return Err("Cargador de SKpack no admitido.".into()),
+    };
+    if let Some(key) = loader {
+        deps[key] = mc["loaderVersion"].clone();
+    }
+    let files = manifest["files"]
+        .as_array_mut()
+        .ok_or("Falta la lista de archivos del SKpack.")?;
+    for file in files {
+        if file["source"] != "modrinth"
+            || !file["downloads"].as_array().is_some_and(|urls| {
+                urls.iter()
+                    .any(|url| url.as_str().and_then(modrinth_ids).is_some())
+            })
+        {
+            return Err(
+                "El SKpack incluye una descarga que no se puede resolver desde Modrinth.".into(),
+            );
+        }
+        if file["enabled"] == false {
+            let path = file["path"].as_str().ok_or("Ruta de archivo ausente.")?;
+            file["path"] = json!(format!("{path}.disabled"));
+            file["env"] = json!({"client":"required","server":"unsupported"});
+        } else if matches!(
+            file["contentType"].as_str(),
+            Some("shader" | "resourcepack")
+        ) {
+            file["env"] = json!({"client":"required","server":"unsupported"});
+        }
+        file["fileSize"] = file["size"].clone();
+    }
+    manifest["dependencies"] = deps;
+    Ok(manifest.to_string())
+}
+
 pub fn read_index<R: Read + Seek>(archive: &mut zip::ZipArchive<R>) -> Result<String, String> {
+    let sk = archive.index_for_name("modrinth.index.json").is_none();
+    let name = if sk {
+        "skpack.json"
+    } else {
+        "modrinth.index.json"
+    };
     let entry = archive
-        .by_name("modrinth.index.json")
-        .map_err(|_| "El paquete no trae modrinth.index.json.")?;
+        .by_name(name)
+        .map_err(|_| "Falta el índice de Modrinth o SKlauncher.")?;
     let mut text = String::new();
     entry
         .take(MAX_INDEX_BYTES + 1)
@@ -270,7 +326,50 @@ pub fn read_index<R: Read + Seek>(archive: &mut zip::ZipArchive<R>) -> Result<St
     if text.len() as u64 > MAX_INDEX_BYTES {
         return Err("El índice del modpack es demasiado grande.".into());
     }
-    Ok(text)
+    if sk {
+        sk_index(&text)
+    } else {
+        Ok(text)
+    }
+}
+
+/// El agente recibe el índice y las configuraciones del pack, nunca la carpeta personal del jugador.
+pub fn server_pack(file: std::fs::File) -> Result<Vec<u8>, String> {
+    use zip::write::SimpleFileOptions;
+    if file.metadata().map_err(|e| e.to_string())?.len() > MAX_PACK_BYTES {
+        return Err("El archivo supera los 512 MiB.".into());
+    }
+    let mut src = open_pack(file)?;
+    let index = read_index(&mut src)?;
+    parse_index(&index, |_| true)?;
+    let mut out = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    out.start_file("modrinth.index.json", SimpleFileOptions::default())
+        .map_err(zip_error)?;
+    out.write_all(index.as_bytes()).map_err(|e| e.to_string())?;
+    let mut remaining = 32 * MB;
+    for prefix in ["overrides/", "server-overrides/", "client-overrides/"] {
+        for_each_override(&mut src, prefix, |name, is_dir, reader| {
+            if is_dir || !server_config(name) {
+                return Ok(());
+            }
+            out.start_file(format!("{prefix}{name}"), SimpleFileOptions::default())
+                .map_err(zip_error)?;
+            copy_limited(reader, &mut out, &mut remaining)
+        })?;
+    }
+    Ok(out.finish().map_err(zip_error)?.into_inner())
+}
+
+pub fn server_config(path: &str) -> bool {
+    path.starts_with("config/")
+        && !path.ends_with(".pw.toml")
+        && path.rsplit_once('.').is_some_and(|(_, ext)| {
+            matches!(
+                ext,
+                "toml" | "cfg" | "properties" | "json" | "json5" | "yml" | "yaml"
+            )
+        })
+        && !path.split('/').any(|p| p.starts_with('.'))
 }
 
 /// Recorre las entradas bajo `prefix` (p. ej. `overrides/`) con su ruta relativa ya validada.
@@ -347,5 +446,32 @@ mod tests {
             .unwrap()
             .1
             .is_empty());
+    }
+
+    #[test]
+    fn skpack_se_convierte_y_filtra_para_el_agente() {
+        let mut src = zip::ZipWriter::new(tempfile::tempfile().unwrap());
+        let index = serde_json::json!({"formatVersion":1,"game":"minecraft","name":"Demo",
+            "minecraft":{"gameType":"forge","minecraftVersion":"1.20.1","loaderVersion":"47.4.32"},
+            "files":[{"path":"mods/demo.jar","source":"modrinth","enabled":true,"size":42,
+            "hashes":{"sha1":"a","sha512":"b"},"downloads":["https://cdn.modrinth.com/data/AAAA/versions/BBBB/demo.jar"]}]});
+        let text = index.to_string();
+        for (name, body) in [
+            ("skpack.json", text.as_str()),
+            ("overrides/config/test.toml", "a=1"),
+            ("overrides/essential/personal.json", "{}"),
+            ("overrides/mods/a.jar", "abc"),
+        ] {
+            src.start_file(name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            src.write_all(body.as_bytes()).unwrap();
+        }
+        let bytes = server_pack(src.finish().unwrap()).unwrap();
+        let mut zip = open_pack(std::io::Cursor::new(bytes)).unwrap();
+        assert_eq!(zip.len(), 2);
+        let (info, files) = parse_index(&read_index(&mut zip).unwrap(), |_| true).unwrap();
+        assert_eq!(info.loader_version.as_deref(), Some("47.4.32"));
+        assert_eq!(files[0].file_size, 42);
+        assert!(sk_index(&text.replace("modrinth", "otra")).is_err());
     }
 }

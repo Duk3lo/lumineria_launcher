@@ -16,7 +16,7 @@ import { showPackMods, clearPackModsCache } from './packMods.js';
 
 const CATALOG_TIMEOUT_MS = 8000;
 // Campos del catálogo que, si cambian, hacen que el botón diga "Actualizar".
-const UPDATE_FIELDS = ['mc_version', 'version_id', 'loader_name', 'loader_url', 'java_version'];
+const UPDATE_FIELDS = ['bridge', 'mc_version', 'version_id', 'loader_name', 'loader_url', 'java_version'];
 
 /**
  * phase: 'loading' | 'empty' | 'ready'
@@ -53,7 +53,7 @@ export function decideAction(local, installed, rawRemote) {
     const remote = (rawRemote.loader_name || '').toLowerCase() === 'fabric'
         ? normalizeFabricEntry(rawRemote) || rawRemote
         : rawRemote;
-    const changed = UPDATE_FIELDS.some((f) => remote[f] != null && remote[f] !== local[f]);
+    const changed = UPDATE_FIELDS.some((f) => remote[f] != null && JSON.stringify(remote[f]) !== JSON.stringify(local[f]));
     return changed ? 'update' : 'play';
 }
 

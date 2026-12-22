@@ -152,6 +152,9 @@ function selectDefaultRuntime() {
     refreshRuntimeAvailability();
 }
 
+let sourcePack = null;
+let addingServer = false;
+let creatingPack = false;
 const MOD_TYPES = ['neoforge', 'forge', 'fabric'];
 const RUNTIME_LABELS = { container: 'Contenedor', process: 'Java directo', pack_only: 'Solo pack' };
 
@@ -171,7 +174,7 @@ function refreshRuntimeAvailability() {
     const type = document.getElementById('new-type').value;
     const runtime = document.getElementById('new-runtime');
     const packOpt = runtime.querySelector('option[value="pack_only"]');
-    packOpt.disabled = !MOD_TYPES.includes(type);
+    packOpt.disabled = !!sourcePack || !MOD_TYPES.includes(type);
     if (packOpt.disabled && runtime.value === 'pack_only') {
         const first = [...runtime.options].find(o => !o.disabled);
         if (first) runtime.value = first.value;
@@ -215,12 +218,15 @@ export async function submitCreateServer() {
     if (runtime === 'pack_only' && !['neoforge', 'forge', 'fabric'].includes(type)) {
         return void toastWarning("Un pack solo admite Forge, NeoForge o Fabric.");
     }
-    if (!name) return void toastWarning("Escribe un nombre para el servidor.");
+    if (!name) return void toastWarning("Escribí un nombre para el proyecto.");
+    if (!version || !/^\d/.test(version) || (MOD_TYPES.includes(type) && !/^\d/.test(loader))) return toastWarning('Elegí una versión y un cargador disponibles.');
+    if (creatingPack && runtime !== 'pack_only') return toastWarning('Elegí un cargador de mods.');
 
     // El agent rechaza ids que empiezan por '-', así que se recortan los guiones de los extremos.
-    const server_id = slugify(name);
+    const server_id = addingServer ? sourcePack.id : slugify(name);
     if (!server_id) return void toastWarning("El nombre debe contener al menos una letra o número.");
     const config = {
+        source_pack: sourcePack?.id || null,
         display_name: name,
         server_type: type,
         mc_version: version,
@@ -234,8 +240,12 @@ export async function submitCreateServer() {
     };
 
     document.getElementById('creator-modal').classList.add('hidden');
-    updateStatus("Instalando servidor en segundo plano...", "#fab387");
-    invoke_ws_action({ type: "create_server", id: server_id, config: config });
+    updateStatus(runtime === 'pack_only' ? 'Creando modpack…' : 'Instalando servidor en segundo plano…', "#fab387");
+    if (addingServer) {
+        await invoke('change_project_mode', { id: server_id, mode: 'both', config });
+        return;
+    }
+    await invoke_ws_action({ type: "create_server", id: server_id, config: config });
 }
 
 export function initCreator() {
@@ -249,13 +259,51 @@ export function initCreator() {
     };
 
     const typeSelect = document.getElementById('new-type');
-    document.getElementById('btn-new-server').onclick = async () => {
+    const openCreator = async (pack = false, source = null, attach = false) => {
+        addingServer = attach;
+        sourcePack = source;
+        creatingPack = pack;
+        const byId = id => document.getElementById(id);
+        byId('creator-title').textContent = pack ? 'Crear modpack' : source ? 'Crear servidor desde ' + source.display_name : 'Crear servidor';
+        byId('btn-submit-create').textContent = pack ? 'Guardar modpack' : 'Crear e instalar';
+        byId('new-name').readOnly = attach;
+        byId('new-name').value = attach ? source.display_name : source ? source.id + '-servidor' : '';
+        byId('new-name').dispatchEvent(new Event('input'));
+        byId('new-online-mode').checked = true;
+        document.querySelector('.creator-sub').textContent = pack ? 'Guardá el proyecto y añadí mods sin instalar un servidor.' : source ? 'Se copiará esta versión. Los cambios posteriores del pack no modificarán el servidor.' : 'Elegí el motor, la versión y cómo se ejecuta.';
+        if (attach) {
+            byId('creator-title').textContent = 'Añadir servidor';
+            byId('btn-submit-create').textContent = 'Instalar en esta instancia';
+            document.querySelector('.creator-sub').textContent = 'Se conservarán el modpack y su identificador. Revisá la memoria y el puerto.';
+        }
+        byId('runtime-tiles').querySelector('[data-value="pack_only"]').hidden = Boolean(source);
+        byId('runtime-tiles').closest('section').hidden = pack;
+        byId('new-name').placeholder = source ? 'Nombre del servidor' : pack ? 'Mi modpack' : 'Mi servidor';
+        byId('type-tiles').closest('section').hidden = !!source;
+        byId('new-version').closest('section').hidden = !!source;
+        for (const tile of byId('type-tiles').querySelectorAll('.tile')) {
+            tile.hidden = pack && !MOD_TYPES.includes(tile.dataset.value);
+        }
+        if (source) typeSelect.value = source.server_type;
+        else if (pack) typeSelect.value = 'fabric';
         selectDefaultRuntime();
+        if (pack) byId('new-runtime').value = 'pack_only';
+        refreshRuntimeAvailability();
         syncTiles('type-tiles', typeSelect);
         document.getElementById('creator-modal').classList.remove('hidden');
         document.getElementById('new-name').focus();
-        await refreshChoices();
+        if (source) {
+            setOptions(byId('new-version'), [source.mc_version]);
+            setOptions(byId('new-loader'), [source.engine_build]);
+        } else await refreshChoices();
         updateSummary();
+    };
+    document.getElementById('project-mode').addEventListener('attach-server', event => openCreator(false, event.detail, true));
+    document.getElementById('btn-new-server').onclick = () => openCreator();
+    document.getElementById('btn-new-pack').onclick = () => openCreator(true);
+    document.getElementById('pack-create-server').onclick = () => {
+        const source = document.getElementById('pack-create-server').pack;
+        if (source?.pack_only && source.engine_build) openCreator(false, source);
     };
 
     // Escape cierra el creador; Enter en el nombre lo envía

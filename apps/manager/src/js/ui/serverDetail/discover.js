@@ -307,6 +307,7 @@ function placePanel(inPlugins) {
 export function syncDiscoverAvailability() {
     const kinds = KINDS_BY_TYPE[current.type] || [];
     const supported = kinds.length > 0;
+    el('btn-import-local-pack')?.classList.toggle('hidden', !kinds.includes('modpacks'));
     placePanel(kinds.includes('plugins'));
     el('btn-pw-discover')?.classList.toggle('hidden', !supported);
     if (view.serverId !== current.id) resetView();
@@ -341,6 +342,24 @@ export function setInstalledMods(mods) {
 }
 
 export function initDiscover() {
+    const local = el('btn-import-local-pack');
+    if (local) local.onclick = async () => {
+        const id = current.id;
+        const confirmed = await showConfirm(
+            `¿Elegir un pack para «${id}»? Se enviarán al agente el índice y las configuraciones de config/. Se omiten los archivos locales sin ficha y se conservan los existentes.`,
+            'Importar modpack', { danger: false, confirmLabel: 'Elegir archivo' });
+        if (!confirmed || current.id !== id) return;
+        local.disabled = true;
+        setOperationBusy(true);
+        try {
+            if (!await invoke('import_local_pack', { id })) setOperationBusy(false);
+        } catch (err) {
+            setOperationBusy(false);
+            toastError(err, 'No se pudo importar el archivo');
+        } finally {
+            local.disabled = false;
+        }
+    };
     const toggle = el('btn-pw-discover');
     if (toggle) toggle.onclick = togglePanel;
 

@@ -106,7 +106,7 @@ pub async fn ensure_libraries(
     let client = net::download_client();
 
     // Primero se decide qué falta; luego se descarga en paralelo (como los assets).
-    let mut pending: Vec<(String, String, std::path::PathBuf)> = Vec::new();
+    let mut pending = Vec::new();
     for lib in libs {
         if cancel.load(std::sync::atomic::Ordering::SeqCst) {
             return Err(LauncherError::Cancelled);
@@ -117,15 +117,29 @@ pub async fn ensure_libraries(
         let Some((rel_path, dl_url)) = library_download(lib) else {
             continue;
         };
-        let dest = instance_dir.join("libraries").join(&rel_path);
-        if !dest.exists() {
-            pending.push((rel_path, dl_url, dest));
+        let dest = instance_dir
+            .join("libraries")
+            .join(crate::pathguard::safe_relative(&rel_path).map_err(LauncherError::Validation)?);
+        let sha1 = lib["downloads"]["artifact"]["sha1"]
+            .as_str()
+            .map(str::to_owned);
+        if dest.try_exists()?
+            && match &sha1 {
+                Some(hash) => {
+                    crate::hashutil::verify_bytes(&tokio::fs::read(&dest).await?, hash, "sha1")
+                        .is_ok()
+                }
+                None => dest.metadata()?.len() > 0,
+            }
+        {
+            continue;
         }
+        pending.push((rel_path, dl_url, dest, sha1));
     }
 
     use futures_util::StreamExt;
     let results: Vec<Result<(), LauncherError>> = futures_util::stream::iter(pending)
-        .map(|(rel_path, dl_url, dest)| {
+        .map(|(rel_path, dl_url, dest, sha1)| {
             let client = client.clone();
             let cancel = cancel.clone();
             async move {
@@ -138,10 +152,18 @@ pub async fn ensure_libraries(
                 let resp = client.get(&dl_url).send().await.map_err(|e| {
                     LauncherError::Network(format!("Sin conexión al descargar {}: {}", rel_path, e))
                 })?;
-                if resp.status().is_success() {
-                    let bytes = resp.bytes().await?;
-                    tokio::fs::write(&dest, &bytes).await?;
+                if !resp.status().is_success() {
+                    return Err(LauncherError::Network(format!(
+                        "No se descargó {rel_path} (HTTP {}).",
+                        resp.status()
+                    )));
                 }
+                let bytes = resp.bytes().await?;
+                if let Some(hash) = sha1 {
+                    crate::hashutil::verify_bytes(&bytes, &hash, "sha1")
+                        .map_err(LauncherError::Validation)?;
+                }
+                super::assets::write_atomic(&dest, &bytes).await?;
                 Ok(())
             }
         })
@@ -305,5 +327,29 @@ mod tests {
         let cp = build_classpath(&dir, &v).unwrap();
         assert_eq!(cp.split(sep).count(), 2);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[tokio::test]
+async fn biblioteca_http_fallida_no_cuenta_como_instalada() {
+    for response in [
+        "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n",
+        "HTTP/1.1 200 OK\r\nContent-Length: 200\r\n\r\nparcial",
+    ] {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", socket.local_addr().unwrap());
+        tokio::spawn(async move {
+            let (mut stream, _) = socket.accept().await.unwrap();
+            let mut buf = [0u8; 4096];
+            assert!(stream.read(&mut buf).await.unwrap() > 0);
+            stream.write_all(response.as_bytes()).await.unwrap();
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let manifest = serde_json::json!({"libraries":[{"downloads":{"artifact":{"path":"broken.jar","url":url}}}]});
+        assert!(ensure_libraries(dir.path(), &manifest, &Default::default())
+            .await
+            .is_err());
+        assert!(!dir.path().join("libraries/broken.jar").exists());
     }
 }

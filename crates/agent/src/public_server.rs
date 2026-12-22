@@ -2,7 +2,7 @@
 //! packs packwiz e imágenes) a los jugadores, en un listener separado del
 //! WebSocket de control.
 //!
-//! Solo atiende GET/HEAD, no lista directorios, no sirve archivos ocultos ni
+//! Para archivos solo atiende GET/HEAD. El canje usa POST. No lista directorios, no sirve archivos ocultos ni
 //! sigue symlinks que apunten fuera del web root. Con `--acme-domain` obtiene
 //! y renueva el certificado con Let's Encrypt (TLS-ALPN-01) en el mismo
 //! puerto.
@@ -106,6 +106,11 @@ fn router(web_root: PathBuf) -> Router {
     Router::new()
         .fallback_service(files)
         .layer(middleware::from_fn_with_state(Arc::new(web_root), guard))
+        .route(
+            "/v1/invitaciones",
+            axum::routing::post(crate::invites::redeem)
+                .layer(axum::extract::DefaultBodyLimit::max(64)),
+        )
         .layer(TimeoutLayer::with_status_code(
             StatusCode::REQUEST_TIMEOUT,
             REQUEST_TIMEOUT,
@@ -199,6 +204,56 @@ mod tests {
         }
         let app = router(web.canonicalize().unwrap());
         (dir, app)
+    }
+
+    #[tokio::test]
+    async fn canje_de_pack_con_mod_propio_fuera_del_directorio_publico() {
+        use base64::{engine::general_purpose::STANDARD, Engine as _};
+        use std::io::{Cursor, Write};
+        use zip::write::SimpleFileOptions;
+        let (_dir, app) = setup();
+        let mut pack = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        pack.start_file("modrinth.index.json", SimpleFileOptions::default())
+            .unwrap();
+        pack.write_all(br#"{"formatVersion":1,"game":"minecraft","versionId":"1","name":"Prueba","files":[],"dependencies":{"minecraft":"1.21.1"}}"#).unwrap();
+        pack.start_file("overrides/mods/propio.jar", SimpleFileOptions::default())
+            .unwrap();
+        pack.write_all(b"ejemplo").unwrap();
+        let bytes = pack.finish().unwrap().into_inner();
+        crate::invites::enable(_dir.path(), &_dir.path().join("web")).unwrap();
+        let protocol::ServerEvent::PackInvite { code, .. } =
+            crate::invites::share(STANDARD.encode(&bytes), 1, 1).unwrap()
+        else {
+            panic!("Falta el código")
+        };
+        assert_eq!(code.len(), 30);
+        let post = || {
+            Request::post("/v1/invitaciones")
+                .body(Body::from(code.clone()))
+                .unwrap()
+        };
+        let response = app.clone().oneshot(post()).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response.headers()[header::CACHE_CONTROL],
+            "private, no-store"
+        );
+        assert_eq!(
+            axum::body::to_bytes(response.into_body(), bytes.len())
+                .await
+                .unwrap(),
+            bytes
+        );
+        assert_eq!(
+            app.clone().oneshot(post()).await.unwrap().status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            request(&app, Method::GET, &format!("/{code}"))
+                .await
+                .status(),
+            StatusCode::NOT_FOUND
+        );
     }
 
     #[tokio::test]

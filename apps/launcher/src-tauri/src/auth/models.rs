@@ -39,6 +39,7 @@ fn default_auth_flow() -> String {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceCodeInfo {
+    pub generation: u64,
     pub device_code: String,
     pub user_code: String,
     pub verification_uri: String,

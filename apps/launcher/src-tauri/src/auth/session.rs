@@ -4,6 +4,14 @@ use crate::error::LauncherError;
 use keyring::Entry;
 use tauri::{AppHandle, Manager};
 
+// Serializa la lectura y escritura conjunta del archivo de cuentas y el llavero.
+static STORE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+fn lock_store() -> Result<std::sync::MutexGuard<'static, ()>, LauncherError> {
+    STORE_LOCK
+        .lock()
+        .map_err(|_| LauncherError::Other("No se pudo acceder a las cuentas.".into()))
+}
+
 const SERVICE_NAME: &str = "Lumineria Launcher";
 const LEGACY_ACCOUNTS_KEY: &str = "accounts";
 const LEGACY_KEY: &str = "current_session";
@@ -121,13 +129,8 @@ fn accounts_meta_path(app: &AppHandle) -> Result<std::path::PathBuf, LauncherErr
 
 fn write_store(app: &AppHandle, store: &AccountStore) -> Result<(), LauncherError> {
     for account in &store.accounts {
-        // Un fallo del llavero no debe impedir registrar la cuenta. El token no se
-        // escribe en disco en claro: sin él, la cuenta se descartará al refrescar.
-        if let Err(e) = save_refresh_token(&account.account_id(), &account.refresh_token) {
-            eprintln!(
-                "No se pudo guardar el refresh token de {} en el llavero: {e}",
-                account.account_id()
-            );
+        if account.auth_flow != "offline" && !account.refresh_token.is_empty() {
+            save_refresh_token(&account.account_id(), &account.refresh_token)?;
         }
     }
 
@@ -148,6 +151,9 @@ fn read_store(app: &AppHandle) -> Result<AccountStore, LauncherError> {
     let raw = std::fs::read_to_string(&path)?;
     let mut store: AccountStore = serde_json::from_str(&raw)?;
     for account in store.accounts.iter_mut() {
+        if account.auth_flow == "offline" {
+            continue;
+        }
         account.refresh_token = load_refresh_token(&account.account_id());
     }
     Ok(store)
@@ -166,7 +172,10 @@ fn migrate_legacy(app: &AppHandle) -> Result<AccountStore, LauncherError> {
     let raw = match legacy.get_password() {
         Ok(raw) => raw,
         Err(keyring::Error::NoEntry) => return Ok(AccountStore::default()),
-        Err(e) => return Err(e.into()),
+        Err(_) => {
+            eprintln!("No se pudo consultar el llavero antiguo. Se permite iniciar sesión local.");
+            return Ok(AccountStore::default());
+        }
     };
 
     let session: AuthSession = serde_json::from_str(&raw)?;
@@ -207,13 +216,15 @@ impl AccountStore {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_accounts(app: AppHandle) -> Result<AccountStore, LauncherError> {
+    let _guard = lock_store()?;
     read_store(&app)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn add_account(app: AppHandle, session: AuthSession) -> Result<AccountStore, LauncherError> {
+    let _guard = lock_store()?;
     let mut store = read_store(&app)?;
     store.active_id = Some(session.account_id());
     store.upsert(session);
@@ -221,8 +232,9 @@ pub fn add_account(app: AppHandle, session: AuthSession) -> Result<AccountStore,
     Ok(store)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn remove_account(app: AppHandle, id: String) -> Result<AccountStore, LauncherError> {
+    let _guard = lock_store()?;
     let mut store = read_store(&app)?;
     store.accounts.retain(|a| a.account_id() != id);
     delete_refresh_token(&id);
@@ -234,8 +246,9 @@ pub fn remove_account(app: AppHandle, id: String) -> Result<AccountStore, Launch
     Ok(store)
 }
 
-#[tauri::command]
-pub async fn set_active_account(app: AppHandle, id: String) -> Result<AccountStore, LauncherError> {
+#[tauri::command(async)]
+pub fn set_active_account(app: AppHandle, id: String) -> Result<AccountStore, LauncherError> {
+    let _guard = lock_store()?;
     let mut store = read_store(&app)?;
     if store.position_of(&id).is_none() {
         return Err(LauncherError::NotFound(format!(
@@ -244,18 +257,18 @@ pub async fn set_active_account(app: AppHandle, id: String) -> Result<AccountSto
     }
     store.active_id = Some(id);
     write_store(&app, &store)?;
-    refresh_active(&app, store).await
+    Ok(store)
 }
 
 #[tauri::command]
 pub async fn restore_accounts(app: AppHandle) -> Result<AccountStore, LauncherError> {
-    let store = read_store(&app)?;
+    let store = list_accounts(app.clone())?;
     refresh_active(&app, store).await
 }
 
 async fn refresh_active(
     app: &AppHandle,
-    mut store: AccountStore,
+    store: AccountStore,
 ) -> Result<AccountStore, LauncherError> {
     let session = match store.active() {
         Some(s) => s.clone(),
@@ -265,38 +278,27 @@ async fn refresh_active(
     if session.auth_flow == "offline" {
         return Ok(store);
     }
-    if session.expires_at - MARGEN_SEGUNDOS > now_ts() {
+    if session.expires_at > now_ts() + MARGEN_SEGUNDOS {
         return Ok(store);
     }
 
-    let id = session.account_id();
-    if session.refresh_token.is_empty() {
-        return drop_account(app, store, &id);
+    let nueva = ms_refresh_session(
+        session.refresh_token.clone(),
+        Some(session.auth_flow.clone()),
+    )
+    .await
+    .map_err(LauncherError::Network)?;
+    let _guard = lock_store()?;
+    let mut actual = read_store(app)?;
+    if actual.active().is_some_and(|a| {
+        a.account_id() == session.account_id()
+            && a.refresh_token == session.refresh_token
+            && a.expires_at == session.expires_at
+    }) {
+        actual.upsert(nueva);
+        write_store(app, &actual)?;
     }
-
-    match ms_refresh_session(session.refresh_token, Some(session.auth_flow)).await {
-        Ok(nueva) => {
-            store.upsert(nueva);
-            write_store(app, &store)?;
-            Ok(store)
-        }
-        Err(_) => drop_account(app, store, &id),
-    }
-}
-
-fn drop_account(
-    app: &AppHandle,
-    mut store: AccountStore,
-    id: &str,
-) -> Result<AccountStore, LauncherError> {
-    store.accounts.retain(|a| a.account_id() != id);
-    delete_refresh_token(id);
-    if store.active_id.as_deref() == Some(id) {
-        store.active_id = None;
-    }
-    store.normalize_active();
-    write_store(app, &store)?;
-    Ok(store)
+    Ok(actual)
 }
 
 #[cfg(test)]

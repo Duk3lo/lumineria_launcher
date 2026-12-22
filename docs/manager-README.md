@@ -62,7 +62,7 @@ Con el destino de publicación "Local" (sin `--vps-ssh-host`), publicar copia
 - Sin `--acme-domain` sirve HTTP plano: útil para pruebas en la LAN.
 - La URL pública de los packs es `--domain`/`--public-url`; por defecto
   `https://<acme-domain>`.
-- Solo responde GET/HEAD, no lista carpetas ni sirve archivos ocultos.
+- Los archivos públicos admiten GET y HEAD. No se listan carpetas ni se sirven archivos ocultos. El único POST de este servidor es `/v1/invitaciones` para el [canje de códigos temporales](launcher-modpacks.md#compartir-con-un-código-temporal). Mantené el canal de control separado.
 
 En el router, redirige **externo 443 → 8443** (TCP) a este equipo y
 **25565 → 25565** para Minecraft. Así el agente no necesita privilegios para

@@ -159,6 +159,105 @@ fn collect_files(dir: &Path) -> Result<BTreeMap<String, PathBuf>> {
     Ok(out)
 }
 
+const MIB: u64 = 1024 * 1024;
+
+fn limit(key: &str, default: u64) -> Result<u64> {
+    let value = match std::env::var(key) {
+        Ok(raw) => raw
+            .parse::<u32>()
+            .with_context(|| format!("{key} debe ser un entero en MiB"))? as u64,
+        Err(std::env::VarError::NotPresent) => default,
+        Err(e) => bail!("{key}: {e}"),
+    };
+    anyhow::ensure!(value > 0, "{key} debe ser mayor que cero");
+    Ok(value * MIB)
+}
+
+fn quota() -> Result<protocol::PackQuota> {
+    Ok(protocol::PackQuota {
+        used: 0,
+        file_limit: limit("LUM_GITHUB_FILE_MIB", 10)?.min(MAX_FILE_BYTES),
+        pack_limit: limit("LUM_GITHUB_PACK_MIB", 30)?,
+        oversized: None,
+    })
+}
+
+fn account(q: &mut protocol::PackQuota, rel: &str, size: u64) {
+    let lower = rel.to_ascii_lowercase();
+    if rel.starts_with("_jars/") || lower.ends_with(".jar") || lower.ends_with(".zip") {
+        q.used += size;
+        if size > q.file_limit && q.oversized.is_none() {
+            q.oversized = Some(rel.to_owned());
+        }
+    }
+}
+
+fn check(q: &protocol::PackQuota) -> Result<()> {
+    let alternative =
+        "Podés guardar un archivo o generar un código si el .mrpack no supera 40 MiB.";
+    if let Some(name) = &q.oversized {
+        bail!(
+            "GitHub: {name} supera el límite de {} MiB por archivo. {alternative}",
+            q.file_limit / MIB
+        );
+    }
+    if q.used > q.pack_limit {
+        bail!(
+            "GitHub: los archivos propios superan {} MiB por pack. {alternative}",
+            q.pack_limit / MIB
+        );
+    }
+    Ok(())
+}
+
+pub(crate) fn pack_quota(dir: &Path) -> Result<protocol::PackQuota> {
+    let mut q = quota()?;
+    if dir.try_exists()? {
+        for (rel, path) in collect_files(dir)? {
+            account(&mut q, &rel, path.metadata()?.len());
+        }
+    }
+    Ok(q)
+}
+
+pub(crate) fn validate_pack(dir: &Path) -> Result<()> {
+    check(&pack_quota(dir)?)
+}
+
+#[test]
+fn cuota_por_pack_y_reemplazo() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path().join("_jars");
+    std::fs::create_dir(&dir).unwrap();
+    let write = |name: &str, size| {
+        std::fs::File::create(dir.join(name))
+            .unwrap()
+            .set_len(size)
+            .unwrap()
+    };
+    let limits = quota().unwrap();
+    write("a.jar", limits.file_limit);
+    assert!(pack_quota(temp.path()).unwrap().oversized.is_none());
+    write("a.jar", limits.file_limit + 1);
+    assert!(validate_pack(temp.path()).is_err());
+    write("a.jar", 1);
+    assert_eq!(pack_quota(temp.path()).unwrap().used, 1);
+    let mut q = protocol::PackQuota {
+        file_limit: 10,
+        pack_limit: 30,
+        used: 0,
+        oversized: None,
+    };
+    account(&mut q, "mods/externo.pw.toml", 500);
+    for name in ["a.jar", "b.jar", "c.zip"] {
+        account(&mut q, name, 10);
+    }
+    assert_eq!(q.used, 30);
+    assert!(check(&q).is_ok());
+    account(&mut q, "_jars/mods/local.bin", 1);
+    assert!(check(&q).is_err());
+}
+
 /// Commit raíz (sin padres): cada publicación sustituye a la anterior y el historial
 /// del repo de la web se queda en un solo commit. Por eso la rama se mueve con `force`.
 fn commit_body(message: &str, tree_sha: &str) -> Value {
@@ -258,23 +357,34 @@ pub async fn sync_dir(repo: &str, token: &Secret, dir: &Path, message: &str) -> 
 
     let mut report = SyncReport::default();
     let mut entries: Vec<Value> = Vec::new();
-    let mut to_upload: Vec<(String, PathBuf)> = Vec::new();
+    let mut to_upload: Vec<(String, PathBuf, String)> = Vec::new();
+    let limits = quota()?;
+    let mut packs = BTreeMap::new();
     for (rel, path) in &files {
         let bytes = read_for_upload(rel, path).await?;
+        if let Some((key, file)) = rel.split_once('/') {
+            let q = packs.entry(key).or_insert_with(|| limits.clone());
+            account(q, file, bytes.len() as u64);
+            check(q).with_context(|| format!("Pack {key} fuera de cuota"))?;
+        }
         let sha = git_blob_sha(&bytes);
         if remote.get(rel) == Some(&sha) {
             report.unchanged += 1;
         } else {
-            to_upload.push((rel.clone(), path.clone()));
+            to_upload.push((rel.clone(), path.clone(), sha));
         }
     }
 
     // 5. Subir blobs nuevos (4 a la vez) y borrar lo que ya no existe.
     let uploads = stream::iter(to_upload)
-        .map(|(rel, path)| {
+        .map(|(rel, path, expected)| {
             let gh = &gh;
             async move {
                 let bytes = read_for_upload(&rel, &path).await?;
+                anyhow::ensure!(
+                    git_blob_sha(&bytes) == expected,
+                    "{rel} cambió durante la publicación. Volvé a intentarlo."
+                );
                 let body = json!({
                     "content": base64::engine::general_purpose::STANDARD.encode(&bytes),
                     "encoding": "base64",

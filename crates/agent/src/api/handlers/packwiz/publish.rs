@@ -5,6 +5,7 @@ use crate::api::utils::EnvFile;
 use crate::own_mods;
 use crate::publisher::PublishTarget;
 use crate::system::packwiz;
+use lumineria_common::bridge::{self, Bridge, Mode};
 use protocol::{PackServerUpdate, PackwizImage, ServerEvent};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -86,6 +87,7 @@ impl PackMeta {
 /// Estado compartido por los pasos de una publicación. Cada paso devuelve
 /// `Err(línea)` con el mensaje (ya formateado) que se muestra en el log.
 struct PublishJob {
+    bridge: Option<Mode>,
     id: String,
     pack_key: String,
     dest_dir: PathBuf,
@@ -117,9 +119,6 @@ impl PublishJob {
                 self.domain
             ));
         }
-        self.init_pack().await?;
-        self.refresh_own_jars().await?;
-        self.refresh_pack().await?;
 
         let meta = self.read_meta().await;
         if !crate::installer::packwiz_db::is_client_loader(&meta.server_type) {
@@ -129,11 +128,22 @@ impl PublishJob {
             ));
         }
 
+        let bridge = self
+            .prepare_bridge(&meta)
+            .await
+            .map_err(|e| format!("Puente de eventos: {e}"))?;
+        self.init_pack().await?;
+        self.refresh_own_jars().await?;
+        self.refresh_pack().await?;
+        let target = target.read().await.clone();
+        if matches!(target, PublishTarget::Github { .. }) {
+            crate::github::validate_pack(&self.pack_dir).map_err(|e| format!("❌ {e:#}"))?;
+        }
         let image_filename = self.save_cover_image(image).await;
-        self.register_in_database(meta, &image_filename).await?;
+        self.register_in_database(meta, bridge, &image_filename)
+            .await?;
         self.log("✅ modpacks.json actualizado localmente.");
 
-        let target = target.read().await.clone();
         self.upload(&target).await
     }
 
@@ -236,20 +246,52 @@ impl PublishJob {
         }
     }
 
+    async fn prepare_bridge(&self, meta: &PackMeta) -> anyhow::Result<Bridge> {
+        let mode = match self.bridge {
+            Some(m) => m,
+            None => crate::installer::packwiz_db::read_entry(&self.database_dir, &self.pack_key)
+                .await?
+                .map(|e| e.bridge.mode)
+                .unwrap_or_default(),
+        };
+        if mode == Mode::Disabled {
+            return Ok(Bridge::default());
+        }
+        let name = bridge::filename(&meta.mc_version, &meta.server_type)?;
+        let path = self.database_dir.with_file_name("puentes").join(&name);
+        let info = fs::symlink_metadata(&path)
+            .await
+            .map_err(|e| anyhow::anyhow!("Falta puentes/{name} o no se puede leer ({e})"))?;
+        anyhow::ensure!(
+            info.is_file() && info.len() <= bridge::LIMIT as u64,
+            "Archivo de puente inválido"
+        );
+        let bytes = fs::read(path).await?;
+        let sha256 = bridge::validate(&bytes, &meta.mc_version, &meta.server_type)?;
+        let dir = self.database_dir.join("images");
+        fs::create_dir_all(&dir).await?;
+        let temp = tempfile::NamedTempFile::new_in(&dir)?;
+        fs::write(temp.path(), bytes).await?;
+        temp.persist(dir.join(format!("puente-{sha256}.jar")))?;
+        Ok(Bridge { mode, sha256 })
+    }
     async fn register_in_database(
         &self,
         meta: PackMeta,
+        bridge: Bridge,
         image_filename: &str,
     ) -> Result<(), String> {
         let build_str = meta.engine_build.clone().unwrap_or_default();
-        let previous =
-            crate::installer::packwiz_db::read_entry(&self.database_dir, &self.pack_key).await;
+        let previous = crate::installer::packwiz_db::read_entry(&self.database_dir, &self.pack_key)
+            .await
+            .map_err(|e| e.to_string())?;
         let (featured, server) = crate::installer::packwiz_db::resolve_publish_fields(
             previous.as_ref(),
             self.featured,
             &self.server,
         );
         let entry = crate::installer::packwiz_db::ModpackEntry {
+            bridge,
             title: meta.title,
             version_id: version_id_for(&meta.server_type, &meta.mc_version, &meta.engine_build),
             java_version: u32::from(lumineria_common::java::java_major_for(&meta.mc_version)),
@@ -337,13 +379,14 @@ pub(crate) async fn publish(
     pack_key: String,
     image: Option<PackwizImage>,
     featured: Option<bool>,
-    server: PackServerUpdate,
+    (server, bridge): (PackServerUpdate, Option<Mode>),
 ) {
     let target = state.publish_target.clone();
     let busy = state.busy.clone();
     let tx_for_guard = tx.clone();
     let dest_dir = state.root.join(&id);
     let job = PublishJob {
+        bridge,
         id: id.clone(),
         pack_key: crate::docker::discovery::sanitize_container_name(&pack_key),
         pack_dir: dest_dir.join("packwiz"),

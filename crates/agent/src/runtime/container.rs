@@ -152,6 +152,10 @@ impl ContainerRuntime {
             .output()
             .await;
 
+        self.create_new(spec).await
+    }
+
+    pub(crate) async fn create_new(&self, spec: &ServerSpec<'_>) -> Result<(), RuntimeError> {
         let volume = format!("{}:/data:Z", spec.dir.display());
         let out = self
             .command()

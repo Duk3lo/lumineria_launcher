@@ -1,4 +1,4 @@
-import { getPublishConfigRemote, readFile } from '../../features/actions.js';
+import { getPublishConfigRemote, readFile, listPackwizMods } from '../../features/actions.js';
 import { toastError, toastSuccess, toastWarning } from '../toast.js';
 import { current } from '../../core/appState.js';
 import { h } from '../../utils/dom.js';
@@ -108,6 +108,28 @@ export function consumePackToml(data) {
     return true;
 }
 
+let measuredPack = null;
+export function renderPackQuota(id, quota) {
+    measuredPack = { id, quota };
+    renderPreview();
+}
+
+function showQuota(checks, github) {
+    const box = el('pv-quota');
+    const quota = measuredPack?.id === current.id && measuredPack.quota;
+    box.hidden = !github || !quota;
+    if (box.hidden) return;
+    const { used, pack_limit, file_limit, oversized } = quota;
+    const mib = bytes => (bytes / 1048576).toLocaleString('es', { maximumFractionDigits: 2 });
+    el('pv-weight').textContent = `Archivos propios · ${mib(used)} de ${mib(pack_limit)} MiB · máximo ${mib(file_limit)} MiB por archivo`;
+    el('pv-usage').max = pack_limit;
+    el('pv-usage').value = used;
+    if (oversized || used > pack_limit) {
+        const reason = oversized ? `${oversized} supera el límite por archivo` : 'El pack supera la cuota de GitHub';
+        checks.push(['warn', `${reason}. Podés compartir un .mrpack de hasta 40 MiB por archivo o código.`]);
+    }
+}
+
 // Vista previa en vivo de lo que verán los jugadores y de lo que se publicará.
 function renderPreview() {
     const root = el('publish-preview');
@@ -136,6 +158,7 @@ function renderPreview() {
 
     // Comprobaciones antes de publicar.
     const checks = [];
+    showQuota(checks, cfg.github_repo);
     checks.push(PACK_KEY_RE.test(key)
         ? ['ok', `Carpeta pública: ${key}`]
         : ['warn', 'Escribe la carpeta pública (letras, números, - y _; sin espacios).']);
@@ -196,11 +219,18 @@ function initCoverPreview() {
 
 export function initPublishTab() {
     initCoverPreview();
+    el('pv-share')?.addEventListener('click', () => {
+        const summary = el('invite-summary');
+        summary.closest('details').open = true;
+        summary.focus();
+        summary.scrollIntoView({block: 'center'});
+    });
     initPreview();
     const tabBtn = el('tab-btn-publish');
     if (tabBtn) {
         tabBtn.addEventListener('click', async () => {
             requestPackToml();
+            if (current.id) listPackwizMods(current.id).catch(error => toastError(String(error)));
             try {
                 await getPublishConfigRemote();
             } catch (e) {

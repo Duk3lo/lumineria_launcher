@@ -4,6 +4,9 @@ use serde::{Deserialize, Serialize};
 /// los mensajes rompa la compatibilidad con la versión anterior.
 pub const PROTOCOL_VERSION: u32 = 1;
 
+/// El mensaje JSON con base64 debe caber en los 64 MiB del WebSocket.
+pub const MAX_LOCAL_PACK: usize = 40 * 1024 * 1024;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ServerStatus {
@@ -30,6 +33,16 @@ pub struct VelocityPluginEntry {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ServerInfo {
+    #[serde(default)]
+    pub has_pack: bool,
+    #[serde(default)]
+    pub saved_server: bool,
+    #[serde(default)]
+    pub engine_build: Option<String>,
+    #[serde(default)]
+    pub source_pack: Option<String>,
+    #[serde(default)]
+    pub pack_revision: Option<String>,
     pub id: String,
     pub display_name: String,
     pub server_type: String,
@@ -66,8 +79,18 @@ pub enum RuntimeKind {
     PackOnly,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProjectMode {
+    Pack,
+    Server,
+    Both,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ServerConfigParams {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_pack: Option<String>,
     pub display_name: String,
     pub server_type: String,
     pub mc_version: String,
@@ -271,6 +294,19 @@ pub enum ClientRequest {
         github_token: Option<String>,
     },
     GetPublishConfig,
+    ExportProject {
+        id: String,
+        invitation: Option<(u16, u16)>,
+    },
+    SharePack {
+        data_base64: String,
+        hours: u16,
+        uses: u16,
+    },
+    ManageInvite {
+        code: String,
+        revoke: bool,
+    },
 
     /// Guarda la marca del estudio y la publica. Sin `logo` o `cover` se conserva el anterior.
     SetStudio {
@@ -281,6 +317,11 @@ pub enum ClientRequest {
     },
     GetStudio,
 
+    ChangeProjectMode {
+        id: String,
+        mode: ProjectMode,
+        config: Option<ServerConfigParams>,
+    },
     CreateServer {
         id: String,
         config: ServerConfigParams,
@@ -305,6 +346,10 @@ pub enum ClientRequest {
         project_id: String,
         version_id: String,
     },
+    ImportLocalPack {
+        id: String,
+        data_base64: String,
+    },
     UploadModPackwiz {
         id: String,
         filename: String,
@@ -313,6 +358,8 @@ pub enum ClientRequest {
         scope: FileScope,
     },
     PublishPackwiz {
+        #[serde(default)]
+        bridge: Option<lumineria_common::bridge::Mode>,
         id: String,
         pack_key: String,
         image: Option<PackwizImage>,
@@ -368,10 +415,20 @@ pub enum ClientRequest {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PackQuota {
+    pub used: u64,
+    pub file_limit: u64,
+    pub pack_limit: u64,
+    pub oversized: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ServerEvent {
     /// Respuesta al `Hello` cuando las versiones del protocolo coinciden.
     Welcome {
+        #[serde(default)]
+        capabilities: Vec<String>,
         version: u32,
         agent_version: String,
         /// Runtimes de servidor disponibles (`podman`, `docker`...). Un agente
@@ -423,6 +480,18 @@ pub enum ServerEvent {
     Studio {
         studio: Option<Box<lumineria_common::studio::Studio>>,
     },
+    ProjectFile {
+        id: String,
+        data_base64: String,
+    },
+    PackInvite {
+        code: String,
+        title: String,
+        downloads: u32,
+        remaining: Option<u16>,
+        minutes: u64,
+        revoked: bool,
+    },
     PublishConfig {
         ssh_host: Option<String>,
         remote_base: String,
@@ -443,6 +512,8 @@ pub enum ServerEvent {
         line: String,
     },
     PackwizModsList {
+        #[serde(default)]
+        quota: Option<PackQuota>,
         id: String,
         mods: Vec<PackwizMod>,
     },
@@ -504,6 +575,7 @@ mod tests {
             online_mode: true,
             enforce_secure_profile: false,
             runtime: RuntimeKind::Process,
+            source_pack: None,
         }
     }
 
@@ -637,6 +709,10 @@ mod tests {
                 project_id: "AAAA".into(),
                 version_id: "BBBB".into(),
             },
+            ClientRequest::ImportLocalPack {
+                id: id(),
+                data_base64: "AAAA".into(),
+            },
             ClientRequest::UploadModPackwiz {
                 id: id(),
                 filename: "a.jar".into(),
@@ -645,6 +721,7 @@ mod tests {
                 scope: FileScope::Packwiz,
             },
             ClientRequest::PublishPackwiz {
+                bridge: None,
                 id: id(),
                 pack_key: "pack".into(),
                 image: Some(PackwizImage {
@@ -692,6 +769,7 @@ mod tests {
     fn all_events() -> Vec<ServerEvent> {
         vec![
             ServerEvent::Welcome {
+                capabilities: vec![],
                 version: PROTOCOL_VERSION,
                 agent_version: "0.1.0".into(),
                 runtimes: vec!["podman".into()],
@@ -701,6 +779,8 @@ mod tests {
             },
             ServerEvent::Servers {
                 servers: vec![ServerInfo {
+                    has_pack: false,
+                    saved_server: false,
                     id: id(),
                     display_name: "S".into(),
                     server_type: "paper".into(),
@@ -709,6 +789,9 @@ mod tests {
                     mod_source: "none".into(),
                     status: ServerStatus::Running,
                     pack_only: false,
+                    engine_build: None,
+                    source_pack: None,
+                    pack_revision: None,
                     icon: None,
                 }],
             },
@@ -771,6 +854,7 @@ mod tests {
                 line: "x".into(),
             },
             ServerEvent::PackwizModsList {
+                quota: None,
                 id: id(),
                 mods: vec![PackwizMod {
                     name: "JEI".into(),
@@ -853,7 +937,11 @@ mod tests {
     fn old_welcome_without_runtimes_still_parses() {
         let old = r#"{"type":"welcome","version":1,"agent_version":"0.1.0"}"#;
         match serde_json::from_str::<ServerEvent>(old).unwrap() {
-            ServerEvent::Welcome { runtimes, .. } => assert!(runtimes.is_empty()),
+            ServerEvent::Welcome {
+                runtimes,
+                capabilities,
+                ..
+            } => assert!(runtimes.is_empty() && capabilities.is_empty()),
             other => panic!("variante inesperada: {other:?}"),
         }
     }

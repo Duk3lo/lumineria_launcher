@@ -3,6 +3,8 @@
 mod auto_update;
 mod container;
 mod create;
+mod mode;
+pub(crate) use mode::change_mode;
 mod update;
 
 pub(crate) use auto_update::auto_update_server;

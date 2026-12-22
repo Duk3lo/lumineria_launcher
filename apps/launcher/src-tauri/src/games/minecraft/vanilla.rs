@@ -11,6 +11,7 @@ pub async fn ensure_vanilla_version(
     instance_dir: String,
     mc_version: String,
 ) -> Result<(), String> {
+    crate::pathguard::validate_id(&mc_version)?;
     let version_dir = PathBuf::from(&instance_dir)
         .join("versions")
         .join(&mc_version);
@@ -56,19 +57,35 @@ pub async fn ensure_vanilla_version(
             .await
             .map_err(|e| e.to_string())?;
 
-        tokio::fs::write(&json_path, &raw)
+        let parsed = serde_json::from_str(&raw)
+            .map_err(|e| format!("{}.json inválido: {}", mc_version, e))?;
+        super::assets::write_atomic(&json_path, raw.as_bytes())
             .await
             .map_err(|e| e.to_string())?;
 
-        serde_json::from_str(&raw).map_err(|e| format!("{}.json inválido: {}", mc_version, e))?
+        parsed
     };
 
-    if !jar_path.exists() {
+    let expected = version_json["downloads"]["client"]["sha1"].as_str();
+    if !jar_path.exists()
+        || match expected {
+            Some(hash) => verify_bytes(
+                &tokio::fs::read(&jar_path)
+                    .await
+                    .map_err(|e| e.to_string())?,
+                hash,
+                "sha1",
+            )
+            .is_err(),
+            None => jar_path.metadata().map_err(|e| e.to_string())?.len() == 0,
+        }
+    {
         if let Some(client_url) = version_json["downloads"]["client"]["url"].as_str() {
             let bytes = net::download_client()
                 .get(client_url)
                 .send()
                 .await
+                .and_then(|r| r.error_for_status())
                 .map_err(|e| format!("Sin conexión al descargar {}.jar: {}", mc_version, e))?
                 .bytes()
                 .await
@@ -79,7 +96,7 @@ pub async fn ensure_vanilla_version(
                     .map_err(|e| format!("{}.jar: {}", mc_version, e))?;
             }
 
-            tokio::fs::write(&jar_path, &bytes)
+            super::assets::write_atomic(&jar_path, &bytes)
                 .await
                 .map_err(|e| e.to_string())?;
         }

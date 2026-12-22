@@ -1,3 +1,8 @@
+import { configureFriends } from './friends.js';
+import { configureLibrary } from "./library.js";
+import { configureMaintenance } from './maintenance.js';
+import { configureBatch } from './batch.js';
+import { openPackExport } from './exportPack.js';
 import { getProfiles, deleteProfileFromDisk, syncSingleProfileFromDatabase, saveProfileToDisk } from '../../core/state.js';
 import { invoke, listen } from '../../core/tauri.js';
 import { iniciarJuego, abrirCarpetaInstancia, sincronizarModpack, isSyncing, prepararCliente, requestCancelPreparation } from './launcher.js';
@@ -128,8 +133,8 @@ export function initInstanceDetail() {
             if (targetId === 'tab-mods' && currentDetailProfileId) {
                 renderModsForInstance(currentDetailProfileId);
             }
-            if (targetId === 'tab-resourcepacks' && currentDetailProfileId) {
-                renderResourcePacksForInstance(currentDetailProfileId);
+            if ((targetId === 'tab-resourcepacks' || targetId === 'tab-shaders') && currentDetailProfileId) {
+                renderResourcePacksForInstance(currentDetailProfileId, targetId.slice(4), getCurrentProfile()?.mc_version);
             }
         });
     });
@@ -229,7 +234,35 @@ export function openInstanceDetail(profileId, isLocal = false, localProfile = nu
         INSTANCE_STATE[profileId] = { logs: [] };
     }
 
+    if (profile) configureFriends(profileId, profile, isLocal);
     title.innerText = profile?.title || profileId;
+    const visibility = document.getElementById("presence-mode");
+    const server = document.getElementById("presence-server");
+    visibility.value = localStorage.getItem("lum.presence." + profileId) || "detailed";
+    server.checked = localStorage.getItem("lum.shareServer." + profileId) !== "false";
+    const query = document.getElementById("presence-query");
+    query.checked = localStorage.getItem("lum.queryServer." + profileId) !== "false";
+    query.onchange = () => localStorage.setItem("lum.queryServer." + profileId, String(query.checked));
+    server.oninput = previewPresence;
+    function previewPresence() {
+        query.disabled = visibility.value !== "detailed" || !server.checked;
+        server.disabled = visibility.value !== "detailed";
+        const details = visibility.value === "detailed" ? " · Actividad del juego cuando esté disponible" : "";
+        document.getElementById("presence-preview").textContent = "Al próximo inicio · " + (visibility.value === "off" ? "Actividad oculta" : "Jugando " + title.innerText + " · Minecraft " + profile.mc_version + details);
+    }
+    visibility.onchange = () => { localStorage.setItem("lum.presence." + profileId, visibility.value); previewPresence(); };
+    server.onchange = () => localStorage.setItem("lum.shareServer." + profileId, String(server.checked));
+    previewPresence();
+    configureLibrary(profileId, !isLocal && !profile?.is_official && !profile?.packwiz_url);
+    configureMaintenance(profileId, isLocal ? null : profile, () => {
+        if (profileId === currentDetailProfileId) document.querySelector('.tab-btn.active[data-tab]')?.click();
+    });
+    configureBatch(profileId, isLocal ? null : profile, folder => {
+        if (profileId !== currentDetailProfileId) return;
+        return folder === "mods" ? renderModsForInstance(profileId)
+            : renderResourcePacksForInstance(profileId, folder === "shaderpacks" ? "shaders" : folder, profile.mc_version);
+    });
+    document.getElementById("btn-export-pack").onclick = () => openPackExport(profileId, profile);
     logsOutput.textContent = INSTANCE_STATE[profileId].logs.join('\n') + (INSTANCE_STATE[profileId].logs.length > 0 ? '\n' : '');
     logsOutput.scrollTop = logsOutput.scrollHeight;
 

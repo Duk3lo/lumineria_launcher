@@ -6,6 +6,7 @@ mod icon;
 mod lifecycle;
 mod packwiz;
 mod plugins;
+mod project;
 mod servers;
 mod settings;
 mod studio;
@@ -33,6 +34,7 @@ pub(crate) fn change_label(request: &ClientRequest) -> Option<&'static str> {
         R::SetPort { .. } => "cambiar el puerto",
         R::UploadServerIcon { .. } => "cambiar el icono",
         R::SendConsoleCommand { .. } => "enviar un comando de consola",
+        R::ChangeProjectMode { .. } => "cambiar el tipo de instancia",
         R::CreateServer { .. } => "crear un servidor",
         R::DeleteServer { .. } => "borrar un servidor",
         R::RecreateContainer { .. } => "recrear el contenedor",
@@ -41,7 +43,7 @@ pub(crate) fn change_label(request: &ClientRequest) -> Option<&'static str> {
         R::AddModPackwiz { .. } | R::UploadModPackwiz { .. } => "añadir un mod",
         R::RemoveModPackwiz { .. } => "quitar un mod",
         R::AddDatapack { .. } => "añadir un datapack",
-        R::ImportModpack { .. } => "importar un modpack",
+        R::ImportModpack { .. } | R::ImportLocalPack { .. } => "importar un modpack",
         R::ChangePackwizModSide { .. } => "cambiar el lado de un mod",
         R::PublishPackwiz { .. } => "publicar el pack",
         R::UnpublishPackwiz { .. } => "retirar el pack",
@@ -53,6 +55,8 @@ pub(crate) fn change_label(request: &ClientRequest) -> Option<&'static str> {
         | R::RemoveVelocityPlugin { .. }
         | R::SetVelocityMcVersionHint { .. }
         | R::SyncVelocityPlugins { .. } => "cambiar plugins de Velocity",
+        R::ExportProject { .. } => "exportar un modpack",
+        R::SharePack { .. } | R::ManageInvite { .. } => "gestionar una invitación de modpack",
         R::SetPublishConfig { .. } => "cambiar la publicación",
         R::SetStudio { .. } => "cambiar el estudio",
         R::RestoreTrash { .. } => "restaurar de la papelera",
@@ -90,6 +94,14 @@ pub(crate) async fn handle_request(
             });
             return;
         }
+        if change_label(&request).is_some()
+            && state.busy.lock().await.contains(&format!("mode:{id}"))
+        {
+            let _ = tx.send(ServerEvent::Error {
+                message: "Esperá a que termine el cambio de tipo de instancia.".into(),
+            });
+            return;
+        }
     }
 
     match request {
@@ -111,6 +123,9 @@ pub(crate) async fn handle_request(
             console::send_console_command(state, tx, id, command).await
         }
 
+        ClientRequest::ChangeProjectMode { id, mode, config } => {
+            lifecycle::change_mode(state, tx, id, mode, config)
+        }
         ClientRequest::CreateServer { id, config } => {
             lifecycle::create_server(state, tx, id, config).await
         }
@@ -157,7 +172,21 @@ pub(crate) async fn handle_request(
             id,
             project_id,
             version_id,
-        } => packwiz::import_modpack(state, tx, id, project_id, version_id).await,
+        } => {
+            packwiz::import_modpack(
+                state,
+                tx,
+                id,
+                packwiz::PackSource::Modrinth {
+                    project_id,
+                    version_id,
+                },
+            )
+            .await
+        }
+        ClientRequest::ImportLocalPack { id, data_base64 } => {
+            packwiz::import_modpack(state, tx, id, packwiz::PackSource::Local(data_base64)).await
+        }
         ClientRequest::UploadModPackwiz {
             id,
             filename,
@@ -170,8 +199,9 @@ pub(crate) async fn handle_request(
             pack_key,
             image,
             featured,
+            bridge,
             server,
-        } => packwiz::publish(state, tx, id, pack_key, image, featured, server).await,
+        } => packwiz::publish(state, tx, id, pack_key, image, featured, (server, bridge)).await,
         ClientRequest::UnpublishPackwiz { id, pack_key } => {
             packwiz::unpublish(state, tx, id, pack_key).await
         }
@@ -237,14 +267,40 @@ pub(crate) async fn handle_request(
             )
             .await
         }
+        ClientRequest::ExportProject { id, invitation } => {
+            let root = state.root.clone();
+            let tx = tx.clone();
+            tokio::spawn(async move {
+                let result = project::export(&root, id, invitation).await;
+                let _ = tx.send(result.unwrap_or_else(|e| ServerEvent::Error {
+                    message: format!("No se pudo exportar: {e:#}"),
+                }));
+            });
+        }
+        ClientRequest::SharePack {
+            data_base64,
+            hours,
+            uses,
+        } => {
+            let event = tokio::task::spawn_blocking(move || {
+                crate::invites::share(data_base64, hours, uses)
+            })
+            .await
+            .unwrap_or_else(|_| Err("No se pudo preparar la invitación.".into()));
+            let _ = tx.send(event.unwrap_or_else(|message| ServerEvent::Error { message }));
+        }
+        ClientRequest::ManageInvite { code, revoke } => {
+            let _ = tx.send(
+                crate::invites::manage(code, revoke)
+                    .unwrap_or_else(|message| ServerEvent::Error { message }),
+            );
+        }
         ClientRequest::GetPublishConfig => settings::get_publish_config(state, tx).await,
         ClientRequest::SetStudio {
             studio,
             logo,
             cover,
-        } => {
-            studio::set_studio(state, tx, studio, logo, cover).await
-        }
+        } => studio::set_studio(state, tx, studio, logo, cover).await,
         ClientRequest::GetStudio => studio::get_studio(state, tx).await,
         ClientRequest::ChangePackwizModSide {
             id,
@@ -304,6 +360,8 @@ pub(crate) fn request_server_id(request: &ClientRequest) -> Option<&str> {
         | ClientRequest::SubscribeLogs { id }
         | ClientRequest::UnsubscribeLogs { id }
         | ClientRequest::SendConsoleCommand { id, .. }
+        | ClientRequest::ExportProject { id, .. }
+        | ClientRequest::ChangeProjectMode { id, .. }
         | ClientRequest::CreateServer { id, .. }
         | ClientRequest::AutoUpdateServer { id }
         | ClientRequest::RecreateContainer { id }
@@ -312,6 +370,7 @@ pub(crate) fn request_server_id(request: &ClientRequest) -> Option<&str> {
         | ClientRequest::RemoveModPackwiz { id, .. }
         | ClientRequest::AddDatapack { id, .. }
         | ClientRequest::ImportModpack { id, .. }
+        | ClientRequest::ImportLocalPack { id, .. }
         | ClientRequest::UploadModPackwiz { id, .. }
         | ClientRequest::PublishPackwiz { id, .. }
         | ClientRequest::UnpublishPackwiz { id, .. }
@@ -327,6 +386,8 @@ pub(crate) fn request_server_id(request: &ClientRequest) -> Option<&str> {
         | ClientRequest::StopStack
         | ClientRequest::RestartStack
         | ClientRequest::SetPublishConfig { .. }
+        | ClientRequest::SharePack { .. }
+        | ClientRequest::ManageInvite { .. }
         | ClientRequest::GetPublishConfig
         | ClientRequest::SetStudio { .. }
         | ClientRequest::GetStudio

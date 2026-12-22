@@ -13,7 +13,7 @@ import { createSafeImage } from '../core/domSafety.js';
 
 import { showAlert, showConfirm } from './dialogs.js';
 import { icon } from '../core/icons.js';
-import { getInstanceState, initInstanceState, subscribeInstance, setProgress } from '../core/instanceState.js';
+import { playedMinutes, getInstanceState, initInstanceState, subscribeInstance, setProgress } from '../core/instanceState.js';
 
 const statusText = document.getElementById('status-text');
 const profilesGrid = document.getElementById('profiles-grid');
@@ -216,7 +216,7 @@ function buildTitleRow(id, profile, isVanillaLocal) {
     return row;
 }
 
-function buildBadges(profile, isVanillaLocal) {
+function buildBadges(id, profile, isVanillaLocal) {
     const badges = document.createElement('div');
     badges.className = 'profile-badges';
     const versionBadge = span('badge version', profile.mc_version);
@@ -225,6 +225,10 @@ function buildBadges(profile, isVanillaLocal) {
         span('badge loader', `${profile.loader_name}${isVanillaLocal ? ' (PC)' : ''}`),
         versionBadge
     );
+    const time = span('badge', playedMinutes(id) + ' min');
+    time.id = 'played-' + id;
+    time.title = 'Tiempo registrado en sesiones completadas';
+    badges.append(time);
     return badges;
 }
 
@@ -377,7 +381,7 @@ export function renderCard(id, profile, isVanillaLocal, sig) {
 
     const content = document.createElement('div');
     content.className = 'profile-content';
-    content.append(buildTitleRow(id, profile, isVanillaLocal), buildBadges(profile, isVanillaLocal), buildProgress(id), actions);
+    content.append(buildTitleRow(id, profile, isVanillaLocal), buildBadges(id, profile, isVanillaLocal), buildProgress(id), actions);
     card.append(bg, content);
 
     card.addEventListener('click', async (event) => {

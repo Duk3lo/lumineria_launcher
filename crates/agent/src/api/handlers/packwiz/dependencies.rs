@@ -199,6 +199,9 @@ pub(crate) async fn verify_dependencies(
         }
         let mods = super::listing::collect_mods_with_sides(&pack_dir).await;
         let _ = tx.send(ServerEvent::PackwizModsList {
+            quota: crate::github::pack_quota(&pack_dir)
+                .map_err(|e| tracing::warn!("No se pudo calcular la cuota: {e}"))
+                .ok(),
             id: id.clone(),
             mods,
         });

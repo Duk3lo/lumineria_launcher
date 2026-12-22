@@ -95,9 +95,9 @@ export async function uploadDroppedJars(id, paths, folder) {
     updateStatus("Subiendo .jar arrastrados...", "#f9e2af");
     await invoke('upload_dropped_jars', { id, paths, folder });
 }
-export async function publishModpack(id, packKey, image = null, featured = null, server = null) {
+export async function publishModpack(id, packKey, image = null, featured = null, server = null, bridge = null) {
     updateStatus("Publicando en VPS...", "#f9e2af");
-    await invoke('publish_packwiz', { id, packKey, image, featured, server });
+    await invoke('publish_packwiz', { id, packKey, image, featured, server, bridge });
 }
 
 export async function unpublishModpack(id, packKey) {

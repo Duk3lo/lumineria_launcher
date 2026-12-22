@@ -142,3 +142,26 @@
     background: var(--bg);
     border-top: 1px solid var(--border);
 }
+
+.library-create { display: flex; gap: 8px; max-width: 100%; }
+.library-create button { flex: 1 1 0; white-space: nowrap; }
+.library-controls { flex: 1 1 100%; gap: 8px; }
+.library-controls #btn-refresh-list { margin-left: auto; }
+.library-controls [aria-pressed=true] { background:#6751ac; color:white; }
+#pack-toolbar { flex-wrap:wrap; }
+.invite-actions { flex-wrap: wrap; gap: 8px; }
+#invite-code { flex: 1 1 100%; min-width: 0; text-align: center; font: 600 clamp(13px, 1.6vw, 18px) monospace; letter-spacing: .04em; padding: 12px 4px; }
+#invite-status { line-height: 1.6; overflow-wrap: anywhere; }
+
+.friends-card { padding: 14px; border-radius: 12px; border: 1px solid #998cd833; background: #988bdb0a; }
+.friends-card summary { cursor:pointer; font-weight: 600; }
+.friends-card select { width:100%; margin:12px 0; padding:8px; border-radius:8px; background:#222238; color:#eeeaff; }
+.friends-card p { font-size:.9rem; line-height:1.55; color:#c6c5dc; max-width:76ch; }
+.friends-card button { margin-top:10px; }
+#creator-modal [hidden] { display:none !important; }
+
+#project-mode { margin-bottom: 12px; }
+#project-mode label { font-weight: 600; }
+#project-mode select { flex: 1 1 175px; width: auto; margin: 0; }
+#project-mode button { margin: 0; }
+#project-mode p { margin: 8px 0 0; font-size: .84rem; }

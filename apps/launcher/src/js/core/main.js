@@ -1,3 +1,4 @@
+import { initWardrobe } from "../features/wardrobe.js";
 import { fetchProfiles, syncInstalledProfilesFromDatabase } from './state.js';
 import { updater, tauriProcess, invoke } from './tauri.js';
 import { drawProfiles, updateStatus, initSettingsPanel, initInstanceEventListeners } from '../ui/ui.js';
@@ -6,7 +7,7 @@ import { initConsole } from '../ui/console.js';
 import { iniciarJuego, abrirCarpetaInstancia, requestCancelPreparation, initRenameRequests } from '../features/instances/launcher.js';
 import { initInstanceDetail, openInstanceDetail } from '../features/instances/instanceDetail.js';
 import { initCreator } from '../features/instances/creator.js';
-import { closeLoginModal, handleOfflineLogin, handleMicrosoftLogin, handleMicrosoftLoginCancel, initAuth, handleAccountButton, closeAccountsModal, handleAddAccount } from '../features/auth/auth.js';
+import { closeLoginModal, handleOfflineLogin, handleMicrosoftLogin, handleMicrosoftLoginCancel, initAuth, initLoginProgress, handleAccountButton, closeAccountsModal, handleAddAccount } from '../features/auth/auth.js';
 import { loadExploreModpacks, initExplore } from '../features/explore/explore.js';
 import { initPlayNow, showPlayNow } from '../features/play/playNow.js';
 import { initStudio } from '../features/play/studio.js';
@@ -55,16 +56,26 @@ document.addEventListener('DOMContentLoaded', async () => {
         initStudio();
         initInstanceEventListeners();
         initCloseGuard();
-        await initSettingsPanel();
-        await fetchProfiles();
-        drawProfiles('custom');
+        let profilesReady = false;
+        void initSettingsPanel().catch(() => updateStatus('No se pudieron leer los ajustes.'));
+        async function loadInstances() {
+            try {
+                await withTimeout(fetchProfiles(), 8000);
+                profilesReady = true;
+                drawProfiles('custom');
+                updateStatus('Instancias cargadas.');
+                if (!viewPlay.classList.contains('hidden')) showPlayNow();
+                await withTimeout(syncInstalledProfilesFromDatabase(), 8000);
+                drawProfiles();
+            } catch {
+                updateStatus(profilesReady ? 'Catálogo remoto no disponible. Usando datos locales.'
+                    : 'No se pudieron cargar las instancias. Volvé a pulsar Instancias.');
+            }
+        }
         initDialogs();
+        initWardrobe();
         initRenameRequests();
         initConsole();
-
-        withTimeout(syncInstalledProfilesFromDatabase(), 8000)
-            .then(() => drawProfiles())
-            .catch(e => console.warn('Catálogo remoto no disponible, se continúa con datos locales:', e));
 
         const viewPlay = document.getElementById('view-play');
         const viewGrid = document.getElementById('view-grid');
@@ -97,7 +108,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             if (gameTitle) gameTitle.innerText = 'Tus Instancias';
             if (gameSubtitle) gameSubtitle.innerText = 'Selecciona una instancia y prepárate para la aventura.';
 
-            drawProfiles('custom'); // Carga solo tus instancias
+            if (profilesReady) drawProfiles('custom');
+            else void loadInstances();
         });
 
         document.getElementById('btn-local-instances')?.addEventListener('click', (e) => {
@@ -123,7 +135,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             viewExplore.classList.remove('hidden');
             loadExploreModpacks();
         });
-        await initAuth();
+
         document.addEventListener('lumineria:play-profile', (e) => iniciarJuego(e.detail.id, e.detail.force, e.detail.isLocal, e.detail.localProfile));
         document.addEventListener('lumineria:open-folder', (e) => abrirCarpetaInstancia(e.detail.id));
         document.addEventListener('lumineria:open-instance-detail', (e) => openInstanceDetail(e.detail.id, e.detail.isLocal, e.detail.localProfile));
@@ -149,6 +161,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
 
         showPlayNow();
+        void initAuth();
+        initLoginProgress();
+        void loadInstances();
         checkForUpdates();
 
     } catch (error) {

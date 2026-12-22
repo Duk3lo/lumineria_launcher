@@ -1,3 +1,4 @@
+import { placeholders } from '../../ui/loading.js';
 import { getProfiles, saveProfileToDisk, getBaseDirectory } from '../../core/state.js';
 import { invoke } from '../../core/tauri.js';
 import { drawProfiles, updateStatus } from '../../ui/ui.js';
@@ -103,21 +104,21 @@ export function initExplore() {
     });
 }
 
+let revision = 0;
 export async function loadExploreModpacks() {
+    const request = ++revision;
     resetLoaderVersionsCache();
     loadModpacks(); // en paralelo: no espera al catálogo oficial
     const exploreGrid = document.getElementById('explore-grid');
-    exploreGrid.textContent = '';
-
-    const loadingMsg = document.createElement('p');
-    loadingMsg.className = 'mods-empty-state';
-    loadingMsg.textContent = 'Conectando al servidor oficial...';
-    exploreGrid.appendChild(loadingMsg);
-
+    exploreGrid.setAttribute('aria-busy', 'true');
+    if (!exploreGrid.childElementCount || exploreGrid.querySelector('.mods-empty-state')) {
+        exploreGrid.replaceChildren(...placeholders(3, 'tile'));
+    }
     try {
         const baseDir = await getBaseDirectory();
         const databaseModpacks = await invoke('fetch_official_modpacks', { baseDir });
 
+        if (request !== revision) return;
         exploreGrid.textContent = '';
 
         if (!databaseModpacks || Object.keys(databaseModpacks).length === 0) {
@@ -137,6 +138,7 @@ export async function loadExploreModpacks() {
         exploreGrid.replaceChildren(fragment);
 
     } catch (error) {
+        if (request !== revision) return;
         console.error("Error en explore.js:", error);
         exploreGrid.textContent = '';
         const errMsg = document.createElement('p');
@@ -144,5 +146,7 @@ export async function loadExploreModpacks() {
         errMsg.style.color = 'var(--danger)';
         errMsg.textContent = 'Error: No se pudo conectar al servidor.';
         exploreGrid.appendChild(errMsg);
+    } finally {
+        if (request === revision) exploreGrid.removeAttribute('aria-busy');
     }
 }

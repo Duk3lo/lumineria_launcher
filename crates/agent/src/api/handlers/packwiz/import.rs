@@ -55,6 +55,10 @@ fn plan(files: &[IndexFile]) -> (Vec<Planned>, Vec<String>) {
     let mut planned = Vec::new();
     let mut skipped = Vec::new();
     for file in files {
+        if file.path.ends_with(".disabled") {
+            skipped.push(format!("{} (desactivado)", file.path));
+            continue;
+        }
         let ids = file.downloads.iter().find_map(|u| mrpack::modrinth_ids(u));
         let folder = file.path.rsplit_once('/').map_or("", |p| p.0);
         let top = folder.split('/').next().unwrap_or_default();
@@ -182,17 +186,24 @@ async fn add_exact(bin: &Path, pack_dir: &Path, item: &Planned) -> Result<(), St
     Err(text.trim().to_string())
 }
 
+pub(crate) enum PackSource {
+    Modrinth {
+        project_id: String,
+        version_id: String,
+    },
+    Local(String),
+}
+
 pub(crate) async fn import_modpack(
     state: &AppState,
     tx: &mpsc::UnboundedSender<ServerEvent>,
     id: String,
-    project_id: String,
-    version_id: String,
+    source: PackSource,
 ) {
     let tx = tx.clone();
     let server_dir = state.root.join(&id);
     tokio::spawn(async move {
-        let event = match run(&tx, &server_dir, &id, &project_id, &version_id).await {
+        let event = match run(&tx, &server_dir, &id, source).await {
             Ok(summary) => ServerEvent::Ack {
                 ok: true,
                 message: Some(summary),
@@ -207,11 +218,8 @@ async fn run(
     tx: &mpsc::UnboundedSender<ServerEvent>,
     server_dir: &Path,
     id: &str,
-    project_id: &str,
-    version_id: &str,
+    source: PackSource,
 ) -> Result<String, String> {
-    validation::validate_modrinth_id(project_id).map_err(|e| e.to_string())?;
-    validation::validate_modrinth_id(version_id).map_err(|e| e.to_string())?;
     let progress = |step: String, percentage: u8| {
         let _ = tx.send(ServerEvent::InstallProgress {
             id: id.to_string(),
@@ -230,30 +238,63 @@ async fn run(
         .map_err(|e| format!("No pude leer la configuración del servidor: {e}"))?;
     let env = EnvFile::parse(&env_data);
 
-    progress("Descargando el modpack".into(), 0);
-    let file = modrinth::modpack_version(http_client(), version_id)
-        .await?
-        .filter(|f| f.project_id == project_id)
-        .ok_or("Esa versión del modpack no existe o no es estable.")?;
-    if !modrinth::is_trusted_download(&file.url) {
-        return Err("La descarga no viene del CDN de Modrinth.".into());
-    }
     let work = tempfile::tempdir().map_err(|e| e.to_string())?;
     let pack_path = work.path().join("pack.mrpack");
-    mrpack::download_verified(
-        http_client(),
-        &file.url,
-        &pack_path,
-        (&file.sha1, &file.sha512),
-        mrpack::MAX_PACK_BYTES,
-    )
-    .await?;
+    let local = matches!(source, PackSource::Local(_));
+    match source {
+        PackSource::Local(encoded) => {
+            use base64::{engine::general_purpose::STANDARD, Engine as _};
+            progress("Leyendo el modpack local".into(), 0);
+            let bytes = STANDARD
+                .decode(encoded)
+                .map_err(|_| "Contenido del modpack no válido.")?;
+            if bytes.len() > protocol::MAX_LOCAL_PACK {
+                return Err("El pack supera el límite del agente.".into());
+            }
+            tokio::fs::write(&pack_path, bytes)
+                .await
+                .map_err(|e| e.to_string())?;
+        }
+        PackSource::Modrinth {
+            project_id,
+            version_id,
+        } => {
+            validation::validate_modrinth_id(&project_id).map_err(|e| e.to_string())?;
+            validation::validate_modrinth_id(&version_id).map_err(|e| e.to_string())?;
+            progress("Descargando el modpack".into(), 0);
+            let file = modrinth::modpack_version(http_client(), &version_id)
+                .await?
+                .filter(|f| f.project_id == project_id)
+                .ok_or("Esa versión del modpack no existe o no es estable.")?;
+            if !modrinth::is_trusted_download(&file.url) {
+                return Err("La descarga no viene del CDN de Modrinth.".into());
+            }
+            mrpack::download_verified(
+                http_client(),
+                &file.url,
+                &pack_path,
+                (&file.sha1, &file.sha512),
+                mrpack::MAX_PACK_BYTES,
+            )
+            .await?;
+        }
+    }
 
     let archive_file = std::fs::File::open(&pack_path).map_err(|e| e.to_string())?;
     let mut archive = mrpack::open_pack(archive_file)?;
     let (info, files) = mrpack::parse_index(&mrpack::read_index(&mut archive)?, |f| {
         f.client_supported() || f.server_supported()
     })?;
+    if local {
+        for prefix in ["overrides/", "client-overrides/", "server-overrides/"] {
+            mrpack::for_each_override(&mut archive, prefix, |name, dir, _| {
+                if !dir && !mrpack::server_config(name) {
+                    return Err("El envío local contiene archivos no admitidos.".into());
+                }
+                Ok(())
+            })?;
+        }
+    }
     check_compatible(
         &info,
         env.get("MC_VERSION").unwrap_or_default(),
@@ -305,7 +346,15 @@ async fn run(
     progress("Copiando la configuración".into(), 90);
     let target = pack_dir.clone();
     let copied = tokio::task::spawn_blocking(move || {
-        copy_overrides(&mut archive, &target, mrpack::MAX_OVERRIDE_BYTES)
+        copy_overrides(
+            &mut archive,
+            &target,
+            if local {
+                32 * 1024 * 1024
+            } else {
+                mrpack::MAX_OVERRIDE_BYTES
+            },
+        )
     })
     .await
     .map_err(|e| e.to_string())
@@ -375,11 +424,12 @@ mod tests {
                 "required",
             ),
             file("raiz.jar", cdn, "required", "required"),
+            file("mods/extra.jar.disabled", cdn, "required", "unsupported"),
         ]);
         let sides: Vec<_> = planned.iter().map(|p| p.side).collect();
         assert_eq!(sides, ["client", "server"]);
         assert_eq!(planned[0].version, "VVVV");
-        assert_eq!(skipped.len(), 2);
+        assert_eq!(skipped.len(), 3);
     }
 
     fn zip_with(entries: &[(&str, &str)]) -> zip::ZipArchive<Cursor<Vec<u8>>> {

@@ -22,6 +22,7 @@
     <link rel="stylesheet" href="css/components/instance-detail.css">
     <link rel="stylesheet" href="css/components/play-now.css">
     <link rel="stylesheet" href="css/components/close-guard.css">
+    <link rel="stylesheet" href="css/components/studio-tools.css">
 </head>
 
 <body>
@@ -69,8 +70,9 @@
                     <h1 id="studio-name">Jugar ahora</h1>
                     <p id="studio-tagline">El pack oficial, listo con un solo clic.</p>
                 </div>
+                <button id="home-character" hidden title="Abrir apariencia"><canvas width="180" height="252" aria-label="Tu personaje"></canvas><span>Mi apariencia</span></button>
                 <div class="play-stage">
-                    <p id="play-loading" class="mods-empty-state">Buscando el pack del estudio...</p>
+                    <div id="play-loading" role="status"><div class="skeleton-card loading-cover"></div><div class="skeleton-card loading-row"></div><div class="skeleton-card loading-row"></div><div class="skeleton-card loading-action">Buscando el pack del estudio…</div></div>
 
                     <div id="play-empty" class="play-empty hidden">
                         <p id="play-empty-text" class="mods-empty-state" role="status"></p>
@@ -149,6 +151,9 @@
 
                 <div class="instance-controls">
                     <button id="btn-instance-play" class="primary-btn play-btn-large">Jugar</button>
+                    <button id="btn-maintain" class="secondary-btn hidden">Reparar o actualizar</button>
+                    <button id="btn-export-pack" class="secondary-btn">Crear modpack</button>
+                    <button class="secondary-btn" id="library-open">Mundos y capturas</button>
                     <button id="btn-instance-check-db" class="secondary-btn hidden"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-search"></use></svg> Buscar cambios en BD</button>
                     <button id="btn-instance-update" class="secondary-btn"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-refresh-cw"></use></svg> Actualizar paquetes</button>
                     <div id="instance-status-text">Lista para jugar</div>
@@ -158,6 +163,7 @@
                     <button class="tab-btn active" data-tab="tab-logs">Logs</button>
                     <button class="tab-btn" data-tab="tab-mods">Mods</button>
                     <button class="tab-btn" data-tab="tab-resourcepacks">Paquetes de Recursos</button>
+                    <button class="tab-btn" data-tab="tab-shaders">Shaders</button>
                     <button class="tab-btn" data-tab="tab-settings">Ajustes</button>
                     <button class="tab-btn" id="btn-open-folder-detail">Carpeta <svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-external-link"></use></svg></button>
                     <button id="btn-instance-delete" class="secondary-btn"
@@ -181,6 +187,7 @@
                             <p id="mods-published-note" class="mods-published-note hidden">Instancia publicada: la gestiona Lumineria y no admite mods extra.</p>
                             <div class="mods-toolbar">
                                 <input id="mods-search-input" placeholder="Buscar mod...">
+                                <button class="secondary-btn hidden" data-batch="mods">Seleccionar</button>
                                 <span id="mods-count-label" class="mods-count-label"></span>
                             </div>
                             <div id="mods-list" class="mods-list instance-mods-list">
@@ -202,6 +209,11 @@
                                     <option value="updated">Actualizados</option>
                                 </select>
                             </div>
+                            <div class="mods-toolbar content-actions">
+                                <button class="secondary-btn" id="browse-curse">Buscar en CurseForge ↗</button>
+                                <button class="secondary-btn" id="import-jar">Importar JAR</button>
+                                <small id="jar-hint" class="hint-text"></small>
+                            </div>
                             <div id="modbrowser-status" class="mod-browser-status hidden"></div>
                             <div id="modbrowser-grid" class="mod-browser-grid"></div>
                             <div class="mod-browser-footer">
@@ -211,18 +223,46 @@
                     </div>
 
                     <div id="tab-resourcepacks" class="tab-pane hidden">
-                        <div class="mods-toolbar">
-                            <input id="rp-search-input" placeholder="Buscar paquete...">
-                            <span id="rp-count-label" class="mods-count-label"></span>
+                        <div class="mods-toolbar content-actions">
+                            <input type="search" id="rp-search-input" placeholder="Filtrar o buscar en Modrinth" aria-label="Buscar paquetes de recursos">
+                            <button class="secondary-btn hidden" data-batch="resourcepacks">Seleccionar</button>
+                            <button class="secondary-btn" id="rp-browse">Buscar en Modrinth</button>
+                            <button class="secondary-btn" id="rp-import">Importar ZIP</button>
+                            <button class="secondary-btn" id="rp-folder">Abrir carpeta</button>
+                            <button class="secondary-btn hidden" id="rp-back">Ver instalados</button>
                         </div>
-                        <div id="rp-list" class="mods-list instance-mods-list">
-                            <p class="mods-empty-state">Cargando paquetes de recursos...</p>
+                        <p class="hint-text">Habilitá los paquetes aquí y elegí el orden en Minecraft. <span id="rp-count-label" role="status"></span></p>
+                        <div id="rp-list" class="mods-list instance-mods-list"></div>
+                    </div>
+
+                    <div id="tab-shaders" class="tab-pane hidden">
+                        <div class="mods-toolbar content-actions">
+                            <input type="search" id="sp-search-input" placeholder="Filtrar o buscar en Modrinth" aria-label="Buscar en shaders">
+                            <button class="secondary-btn hidden" data-batch="shaderpacks">Seleccionar</button>
+                            <button class="secondary-btn" id="sp-browse">Buscar en Modrinth</button>
+                            <button class="secondary-btn" id="sp-import">Importar ZIP</button>
+                            <button class="secondary-btn" id="sp-folder">Abrir carpeta</button>
+                            <button class="secondary-btn hidden" id="sp-back">Ver instalados</button>
                         </div>
+                        <p class="hint-text">Para usar shaders elegí el paquete en Iris, Oculus u OptiFine. <span id="sp-count-label" role="status"></span></p>
+                        <div id="sp-list" class="mods-list instance-mods-list"></div>
                     </div>
 
                     <div id="tab-settings" class="tab-pane hidden">
                         <div class="action-panel settings-panel" style="max-width: 100%; box-shadow: none;">
 
+                            <details class="friends-card">
+ <summary>Jugar juntos</summary>
+ <select id="friends-mode" aria-label="Forma de conexión"><option value="mixed">Cuentas Microsoft y locales</option><option value="lan">Misma red · LAN</option><option value="tailscale">Tailscale · red privada</option><option value="zerotier">ZeroTier · red privada</option><option value="e4mc">e4mc · abrir mundo por Internet</option><option value="essential">Essential · invitar amigos</option></select>
+ <p id="friends-help" role="status"></p>
+ <button type="button" class="secondary-btn hidden" id="friends-link">Abrir guía</button>
+ <button type="button" class="secondary-btn hidden" id="friends-mod">Buscar versión compatible</button>
+ </details>
+                            <section><h3>Discord Rich Presence</h3>
+                                <div class="lum-tools"><select id="presence-mode" aria-label="Actividad en Discord"><option value="off">Oculta</option><option value="basic">Básica</option><option value="detailed">Detallada</option></select>
+                                <label><input id="presence-server" type="checkbox"> Compartir nombre del servidor</label><label><input id="presence-query" type="checkbox"> Consultar logo y jugadores en MCStatus (comparte dominio y puerto, con respaldo de mcsrvstat.us para Hypixel)</label></div>
+                                <p id="presence-preview" class="hint-text"></p>
+                            </section>
                             <div id="gpu-shaders-block">
                                 <div id="gpu-status-box" class="hint-text"
                                     style="margin-bottom: 10px; display:flex; align-items:center; gap:8px;">
@@ -258,16 +298,88 @@
             <ul class="game-list">
                 <li class="active" id="btn-play-now"><button type="button" class="nav-item" aria-current="page"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-play"></use></svg><span>Jugar</span></button></li>
                 <li id="btn-my-instances"><button type="button" class="nav-item"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-gamepad-2"></use></svg><span>Instancias</span></button></li>
+                <li><button id="wardrobe-open" class="nav-item"><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#i-user"></use></svg><span>Apariencia</span></button></li>
                 <li id="btn-local-instances"><button type="button" class="nav-item"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-hard-drive"></use></svg><span>Locales</span></button></li>
                 <li id="btn-explore-modpacks"><button type="button" class="nav-item"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-globe"></use></svg><span>Explorar</span></button></li>
             </ul>
         </nav>
     </div>
 
+    <div id="maintenance-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="maintenance-title">
+        <div class="modal-box modal-box-wide pack-box">
+            <h2 id="maintenance-title">Reparar o actualizar</h2>
+            <p id="maintenance-profile" class="hint-text"></p>
+            <p>Revisá los cambios antes de aplicarlos. La copia de reparación y una versión anterior ocupan espacio en la instancia.</p>
+            <div class="pack-options">
+                <button class="secondary-btn" data-maintain="repair">Verificar y reparar</button>
+                <button class="secondary-btn" data-maintain="local">Desde archivo</button>
+                <button class="secondary-btn" data-maintain="remote">Actualizar con Modrinth</button>
+                <button class="secondary-btn" data-maintain="rollback">Volver a la versión anterior</button>
+            </div>
+            <p class="hint-text">Si tu instancia es anterior a esta función, elegí el pack original en «Desde archivo». Los mundos y las configuraciones personalizadas se conservan.</p>
+            <div class="lum-tools"><input id="maintenance-code" aria-label="Código de actualización" placeholder="LUM-…" maxlength="30" autocomplete="off"><button class="secondary-btn" data-maintain="invite">Actualizar por código</button></div>
+            <p id="maintenance-status" role="status"></p>
+            <button class="secondary-btn" id="maintenance-close">Cerrar</button>
+        </div>
+    </div>
+
+    <div id="batch-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="batch-heading">
+        <div class="modal-box modal-box-wide pack-box">
+            <h2 id="batch-heading">Seleccionar archivos</h2>
+            <div class="mods-toolbar content-actions">
+                <input id="batch-filter" type="search" placeholder="Filtrar por nombre" aria-label="Filtrar archivos">
+                <button class="secondary-btn" id="batch-all">Marcar visibles</button>
+                <button class="secondary-btn" id="batch-none">Limpiar</button>
+            </div>
+            <small id="batch-count" role="status"></small>
+            <div id="batch-list"></div>
+            <div class="mods-toolbar content-actions">
+                <select id="batch-target" aria-label="Instancia de destino"></select>
+                <button class="secondary-btn" data-action="copy">Copiar</button>
+            </div>
+            <div class="mods-toolbar content-actions">
+                <button class="secondary-btn" data-action="enable">Habilitar</button>
+                <button class="secondary-btn" data-action="disable">Deshabilitar</button>
+                <button class="secondary-btn" data-action="remove">Eliminar</button>
+                <button class="primary-btn" id="batch-close">Cerrar</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="pack-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="pack-heading">
+        <div class="modal-box modal-box-wide pack-box">
+            <h2 id="pack-heading">Crear modpack</h2>
+            <input id="pack-name" aria-label="Nombre del modpack" maxlength="80">
+            <label>Versión del modpack <input id="pack-version" value="1.0.0" maxlength="40"></label>
+            <p class="hint-text">Revisá cada configuración antes de compartirla. Sin archivos seleccionados se crea un pack vacío.</p>
+            <div id="pack-files"></div>
+            <label><input type="checkbox" id="pack-lookup" checked> Consultar firmas en Modrinth para enlazar descargas</label>
+            <label><input type="checkbox" id="pack-embed"> Incluir archivos locales sin ficha que tengo permiso de compartir</label>
+            <p class="hint-text">El agente omite los mods sin ficha. Los shaders y recursos son de cliente.</p>
+            <progress id="pack-progress" class="hidden" aria-label="Exportación"></progress><button id="pack-folder" class="secondary-btn hidden"><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#i-folder-open"></use></svg> Abrir carpeta</button><p id="pack-message" role="status"></p>
+            <div class="mods-toolbar">
+                <button id="pack-cancel" class="secondary-btn">Cerrar</button>
+                <button id="pack-save" class="primary-btn">Exportar .mrpack</button>
+            </div>
+        </div>
+    </div>
+
     <div id="new-instance-modal" class="modal hidden">
         <div class="modal-box">
             <button id="new-instance-close" class="modal-close" aria-label="Cerrar" title="Cerrar"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-x"></use></svg></button>
-            <h2>Nueva Instalación</h2>
+            <h2>Nueva instancia</h2>
+            <div class="import-options" role="group" aria-label="Origen de la instancia">
+                <button type="button" id="choose-new" aria-pressed="true">Crear</button>
+                <button type="button" id="choose-file" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#i-folder-open"></use></svg> Archivo</button>
+                <button type="button" id="choose-code" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#i-terminal"></use></svg> Código</button>
+            </div>
+            <div id="import-file" class="hidden"><button id="btn-import-pack" class="secondary-btn">Elegir .mrpack, .skpack o ZIP</button>
+            <p class="hint-text">ZIP de MultiMC o CurseForge. Los mods de CurseForge requieren descarga manual.</p></div>
+            <div id="import-code" class="hidden"><div class="lum-tools"><input id="invite-key" placeholder="LUM-XXXXXXXX-XXXXXXXX-XXXXXXXX" maxlength="64" aria-label="Código temporal" autocomplete="off" spellcheck="false"><button id="invite-paste" class="secondary-btn">Pegar</button></div>
+            <p class="hint-text">Usá un código de Lumineria. Al descargar el pack se consume un canje, incluso si cancelás después.</p>
+            <button id="invite-install" class="primary-btn">Canjear y revisar</button></div>
+            <p id="import-status" role="status"></p>
+            <div id="import-new">
 
             <label>Nombre
                 <input id="new-instance-name" placeholder="Mi instancia">
@@ -298,7 +410,8 @@
                 </div>
             </div>
 
-            <button id="btn-create-instance" class="primary-btn" style="margin-top: 20px;">Crear e Instalar</button>
+            <button id="btn-create-instance" class="primary-btn" >Crear instancia</button>
+            </div>
         </div>
     </div>
 
@@ -306,8 +419,9 @@
         <div class="modal-box">
             <button id="accounts-modal-close" class="modal-close" aria-label="Cerrar" title="Cerrar"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-x"></use></svg></button>
             <h2>Cuentas</h2>
-            <p class="hint-text">Elije tu cuenta, Pudes tener premium y offline al mismo tiempo.</p>
+            <p class="hint-text">Elegí una cuenta. Podés conservar cuentas Premium y locales.</p>
             <div id="accounts-list" class="accounts-list"></div>
+            <button id="wardrobe-account" class="secondary-btn">Apariencia y capas</button>
             <button id="account-add-btn" class="primary-btn">+ Agregar cuenta</button>
         </div>
     </div>
@@ -316,13 +430,21 @@
         <div class="modal-box">
             <button id="login-modal-close" class="modal-close" aria-label="Cerrar" title="Cerrar"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-x"></use></svg></button>
             <h2>Iniciar sesión</h2>
-            <input id="login-username-input" placeholder="Nombre de usuario" required maxlength="16">
-            <button id="login-offline-btn" class="secondary-btn">Jugar sin cuenta premium</button>
+            <button id="login-microsoft-btn" class="primary-btn">Continuar con Microsoft</button>
+            <p id="login-status" role="status"></p>
+            <div id="login-device" class="hidden">
+                <input id="login-code" readonly aria-label="Código de Microsoft">
+                <div class="mods-toolbar">
+                    <button class="secondary-btn" id="login-copy">Copiar código</button>
+                    <button class="secondary-btn" id="login-browser"><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#i-external-link"></use></svg> Abrir navegador</button>
+                </div>
+                <p class="hint-text">Usalo solo en la página de Microsoft. No compartas este código.</p>
+                <progress id="login-time" class="hidden" aria-label="Tiempo disponible"></progress><p id="login-ms-countdown" class="hint-text"></p>
+            </div>
+            <button id="login-microsoft-cancel-btn" class="secondary-btn hidden"><svg class="icon" aria-hidden="true"><use href="assets/icons.svg#i-x"></use></svg> Cancelar inicio de sesión</button>
             <hr>
-            <button id="login-microsoft-btn" class="primary-btn">Iniciar con Microsoft</button>
-            <button id="login-microsoft-cancel-btn" class="secondary-btn hidden">Cancelar inicio de sesión</button>
-            <p id="login-status"></p>
-            <p id="login-ms-countdown" class="hint-text"></p>
+            <input id="login-username-input" placeholder="Nombre de usuario local" aria-label="Nombre de usuario local" required maxlength="16">
+            <button id="login-offline-btn" class="secondary-btn">Jugar con cuenta local</button>
         </div>
     </div>
 
@@ -364,6 +486,74 @@
     </div>
 
     <script type="module" src="js/core/main.js"></script>
+    <dialog class="lum-panel" id="wardrobe" aria-labelledby="ward-title">
+        <form method="dialog"><button class="modal-close" aria-label="Cerrar">×</button></form>
+        <h2 id="ward-title">Apariencia</h2>
+        <div class="ward-layout">
+            <section class="ward-scene">
+                <canvas id="ward-3d" aria-label="Personaje en 3D. Arrastrá para girar y usá la rueda para acercar."></canvas>
+                <canvas id="ward-flat" width="16" height="32" hidden></canvas>
+                <div class="lum-tools">
+                    <button class="secondary-btn" id="ward-spin">Girar</button>
+                    <button class="secondary-btn" id="ward-back">Ver espalda</button>
+                    <select id="ward-motion" aria-label="Animación">
+                        <option value="">Pausa</option><option value="WalkingAnimation">Caminar</option><option value="RunningAnimation">Correr</option>
+                    </select>
+                    <input id="ward-zoom" aria-label="Zoom" type="range" min="0.6" max="1.6" step="0.1" value="1">
+                </div>
+            </section>
+            <section class="ward-options">
+                <strong id="ward-name"></strong>
+                <p id="ward-status" role="status"></p>
+                <label>Modelo <select id="ward-model"><option value="classic">Clásico</option><option value="slim">Delgado</option></select></label>
+                <input hidden id="ward-file" type="file" accept="image/png">
+                <button class="secondary-btn" id="ward-import">Importar skin PNG</button>
+                <div class="lum-tools"><button class="primary-btn" id="ward-apply">Aplicar skin</button><button class="secondary-btn" id="ward-reset">Restablecer</button></div>
+                <label>Capa <select id="ward-capes"><option value="">Sin capa</option></select></label>
+                <div id="ward-collection" aria-label="Capas de tu cuenta"></div>
+                <label><input type="checkbox" id="ward-wings"> Vista previa con élitros</label>
+                <button class="secondary-btn" id="ward-cape">Aplicar capa</button>
+                <details><summary>Ely.by · Skins públicas</summary>
+                    <p>Se enviará el nombre a Ely.by para consultar la skin.</p>
+                    <div class="lum-tools"><input id="ward-nick" aria-label="Nombre en Ely.by" placeholder="Nombre del jugador" maxlength="16">
+                    <button class="secondary-btn" id="ward-find">Probar</button></div>
+                    <button class="secondary-btn" id="ward-ely">Administrar en Ely.by ↗</button>
+                </details>
+            </section>
+        </div>
+        <div class="lum-tools"><h3>Armario local</h3><button id="ward-original" class="secondary-btn">Ver actual</button><button class="secondary-btn" id="ward-save">Guardar en armario</button></div>
+        <div id="ward-gallery" class="lum-tools"></div>
+        <label>Tema del launcher <select id="ward-theme"><option value="original">Lumineria</option><option value="sea">Océano</option><option value="sunset">Atardecer</option></select></label>
+    </dialog>
+    <script src="assets/vendor/skinview3d.bundle.js" defer></script>
+    <dialog id="instance-library" class="lum-panel" aria-labelledby="library-title">
+        <form method="dialog"><button class="modal-close" aria-label="Cerrar">×</button></form>
+        <h2 id="library-title">Biblioteca de la instancia</h2>
+        <p id="library-feedback" role="status"></p>
+        <section>
+            <h3>Mundos y paquetes de datos</h3>
+            <div class="lum-tools">
+                <select id="library-world" aria-label="Mundo"></select>
+                <button class="secondary-btn" id="library-backup">Crear copia</button>
+                <button class="secondary-btn" id="library-add">Añadir datapack ZIP</button>
+            </div>
+            <div class="lum-tools" id="library-packs"></div>
+            <div class="lum-tools">
+                <select id="library-copies" aria-label="Copia del mundo"></select>
+                <button class="secondary-btn" id="library-restore">Restaurar como mundo nuevo</button>
+            </div>
+        </section>
+        <section>
+            <h3>Capturas</h3>
+            <div class="lum-tools"><select aria-label="Captura" id="library-images"></select></div>
+            <img hidden id="library-photo" alt="Captura seleccionada">
+        </section>
+        <section>
+            <h3>Notas privadas de la instancia</h3>
+            <textarea id="library-note" rows="4" maxlength="10000" aria-label="Notas de la instancia" placeholder="Objetivos, semillas y recordatorios"></textarea>
+            <button id="library-save" class="primary-btn">Guardar notas</button>
+        </section>
+    </dialog>
 </body>
 
 </html>

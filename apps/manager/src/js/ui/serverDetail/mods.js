@@ -2,7 +2,7 @@ import {
     addMod, removeMod, uploadMod, uploadDroppedJars, publishModpack, syncPackToServer,
     listPackwizMods, verifyPackwizDependencies, unpublishModpack, deleteFile, changePackwizModSide,
 } from '../../features/actions.js';
-import { showConfirm, showPrompt } from '../confirmModal.js';
+import { showConfirm } from '../confirmModal.js';
 import { toastWarning, toastError } from '../toast.js';
 import { withGuard } from '../guard.js';
 import { readFileAsBase64 } from '../../utils/readFile.js';
@@ -151,18 +151,29 @@ export function initModsTab() {
 
     const btnQuickPublish = document.getElementById('btn-pw-publish-quick');
     if (btnQuickPublish) {
-        withGuard(btnQuickPublish, async () => {
-            const packName = await showPrompt("Nombre de la carpeta pública del modpack (puedes dejar el sugerido):", "Publicar modpack", current.id);
-            if (packName) await publishModpack(current.id, packName, null);
-        });
+        btnQuickPublish.textContent = 'Revisar publicación';
+        btnQuickPublish.onclick = () => document.getElementById('tab-btn-publish').click();
     }
 
     const btnPublish = document.getElementById('btn-pw-publish');
+    const visible = document.getElementById('pw-visible');
+    visible.onchange = () => {
+        document.getElementById('pw-publish-featured').disabled = !visible.checked;
+        document.getElementById('pw-intent').textContent = visible.checked
+            ? 'Al publicar se actualizará la carpeta indicada en el destino configurado.'
+            : 'Al aplicar se retirará la publicación de esta carpeta. El borrador local se conserva.';
+        btnPublish.textContent = visible.checked ? 'Publicar' : 'Aplicar retirada';
+    };
     if (btnPublish) {
         withGuard(btnPublish, async () => {
             const packKey = document.getElementById('pw-publish-input').value.trim();
             if (!packKey) return void toastWarning("Escribe el nombre de la carpeta destino (Ej: lumineria_1_21)");
 
+            if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(packKey)) return toastWarning('Usá letras, números, guion o guion bajo.');
+            if (!visible.checked) {
+                if (await showConfirm(`¿Retirar la publicación de ${packKey}? Se conservará la copia local.`, 'Retirar del catálogo')) await unpublishModpack(current.id, packKey);
+                return;
+            }
             const imageInput = document.getElementById('pw-publish-image');
             const file = imageInput && imageInput.files.length > 0 ? imageInput.files[0] : null;
 
@@ -181,18 +192,20 @@ export function initModsTab() {
             if (!Number.isInteger(port) || port < 1 || port > 65535) {
                 return void toastWarning("El puerto debe estar entre 1 y 65535.");
             }
-            if (featured && !address && serverTouched) {
-                return void toastWarning("Un pack destacado necesita la dirección del servidor.");
-            }
+            const destination = document.getElementById('pub-dest-text').textContent;
+            const changes = [featured === null ? '' : featured ? 'Destacar' : 'Quitar destacado', serverTouched ? (address || 'Sin servidor') : '', file?.name].filter(Boolean);
+            if (!await showConfirm([packKey, current.type + ' · Minecraft ' + current.mcVersion, destination, ...changes].filter(Boolean).join('\n'), 'Confirmar publicación')) return;
             let server = null; // conservar
             if (serverTouched) server = address ? { set: { address, port } } : 'clear';
 
             let image = null;
             if (file) image = { filename: file.name, data_base64: await readFileAsBase64(file) };
-            await publishModpack(current.id, packKey, image, featured, server);
+            const bridge = document.getElementById('pw-bridge');
+            await publishModpack(current.id, packKey, image, featured, server, bridge.disabled ? null : bridge.value || null);
+            bridge.value = '';
             if (file) imageInput.value = "";
             for (const el of [featuredEl, addressEl, portEl]) if (el) delete el.dataset.touched;
-        }, 'Publicando...');
+        });
         for (const id of ['pw-publish-featured', 'pw-publish-server-address', 'pw-publish-server-port']) {
             const el = document.getElementById(id);
             el?.addEventListener('input', () => { el.dataset.touched = '1'; });

@@ -1,5 +1,7 @@
+import { validInvitation } from './invitation.js';
 // Sección «Modpacks de Modrinth» de Explorar. La descarga y extracción viven en Rust
 // (instance/modpack.rs); aquí se busca y se crea el perfil como en las instancias propias.
+import { placeholders } from '../../ui/loading.js';
 import { getProfiles, saveProfileToDisk, deleteProfileFromDisk } from '../../core/state.js';
 import { invoke, listen } from '../../core/tauri.js';
 import { updateStatus } from '../../ui/ui.js';
@@ -19,7 +21,73 @@ let generation = 0;
 // projectId -> { instanceId, text }: sobrevive a que se repinte la rejilla.
 const installing = new Map();
 
+let importing;
+async function importPack(invitation = null) {
+    if (importing) return;
+    const status = $('import-status');
+    if (invitation !== null && !validInvitation(invitation)) {
+        status.textContent = 'Revisá el código LUM de tres grupos de ocho caracteres.';
+        return;
+    }
+    status.textContent = invitation ? 'Canjeando el código…' : 'Elegí un archivo para revisarlo…';
+    status.setAttribute('aria-busy', 'true');
+    for (const id of ['choose-new', 'choose-code', 'choose-file', 'invite-paste', 'invite-key']) $(id).disabled = true;
+    const button = $('btn-import-pack');
+    const instanceId = 'import-' + Date.now();
+    importing = instanceId;
+    $('invite-install').disabled = true;
+    button.disabled = true;
+    button.textContent = 'Importando…';
+    let installed = false;
+    try {
+        const pack = await invoke('import_modpack', { instanceId, invitation });
+        installed = true;
+        $('invite-key').value = '';
+        await saveProfileToDisk(instanceId, await buildProfile({}, pack));
+        $('new-instance-modal').classList.add('hidden');
+        $('btn-my-instances').click();
+        updateStatus('Modpack importado.');
+    } catch (error) {
+        if (installed) {
+            try { await deleteProfileFromDisk(instanceId); }
+            catch { updateStatus('No se pudo limpiar la instancia incompleta.'); }
+        }
+        if (error.kind !== 'cancelled') await showAlert(String(error));
+    } finally {
+        $('invite-install').disabled = false;
+        button.disabled = false;
+        importing = null;
+        status.textContent = '';
+        status.removeAttribute('aria-busy');
+        for (const id of ['choose-new', 'choose-code', 'choose-file', 'invite-paste', 'invite-key']) $(id).disabled = false;
+        button.textContent = 'Elegir .mrpack, .skpack o ZIP';
+    }
+}
+
 export function initModpacks() {
+    $('btn-import-pack').addEventListener('click', () => importPack());
+    const key = $('invite-key');
+    const modes = ['new', 'file', 'code'];
+    for (const mode of modes) {
+        $('choose-' + mode).onclick = () => {
+            for (const id of modes) {
+                $('choose-' + id).setAttribute('aria-pressed', String(id === mode));
+                $('import-' + id).classList.toggle('hidden', id !== mode);
+            }
+            $('import-status').textContent = '';
+            if (mode === 'code') key.focus();
+            if (mode === 'new') $('new-instance-name').focus();
+        };
+    }
+    $('invite-paste').onclick = async () => {
+        try { key.value = (await navigator.clipboard.readText()).trim().toUpperCase(); }
+        catch { $('import-status').textContent = 'Pegá el código con Ctrl+V o ⌘V.'; }
+        key.focus();
+    };
+    key.onkeydown = event => {
+        if (event.key === 'Enter') { event.preventDefault(); $('invite-install').click(); }
+    };
+    $('invite-install').onclick = () => importPack(key.value.trim().toUpperCase());
     $('modpack-search-form').addEventListener('submit', (e) => {
         e.preventDefault();
         query = $('modpack-search').value.trim();
@@ -29,6 +97,7 @@ export function initModpacks() {
     $('modpack-prev').addEventListener('click', () => { page -= 1; loadModpacks(); });
     $('modpack-next').addEventListener('click', () => { page += 1; loadModpacks(); });
     listen('modpack-progress', ({ payload }) => {
+        if (importing && importing === payload.instanceId) $('import-status').textContent = `Instalando archivos · ${payload.done} de ${payload.total}`;
         for (const [projectId, state] of installing) {
             if (state.instanceId !== payload.instanceId) continue;
             state.text = `Instalando... ${payload.done}/${payload.total}`;
@@ -46,7 +115,7 @@ export async function loadModpacks() {
     const current = ++generation;
     $('modpack-prev').disabled = true;
     $('modpack-next').disabled = true;
-    $('modpack-grid').replaceChildren();
+    if (!$('modpack-grid').childElementCount) $('modpack-grid').replaceChildren(...placeholders(6, 'tile'));
     setStatus('Buscando en Modrinth...');
     try {
         const result = await invoke('modrinth_search_modpacks', { query, offset: page * PAGE_SIZE });
@@ -59,6 +128,7 @@ export async function loadModpacks() {
         $('modpack-next').disabled = page + 1 >= pages;
     } catch (e) {
         if (current !== generation) return;
+        if ($('modpack-grid').querySelector('.loading-tile')) $('modpack-grid').replaceChildren();
         $('modpack-page').textContent = '';
         $('modpack-prev').disabled = page === 0;
         setStatus(`No se pudieron cargar los modpacks: ${e}`);
@@ -125,6 +195,7 @@ async function buildProfile(hit, pack) {
         image: hit.icon_url || 'assets/logo.png',
         is_official: false,
         modrinth_project_id: hit.project_id,
+        java_auto: true,
         java_version: await getRecommendedJava(pack.mcVersion),
         ...loaderProfileFields(pack.loader, pack.mcVersion, loaderVersion),
     };

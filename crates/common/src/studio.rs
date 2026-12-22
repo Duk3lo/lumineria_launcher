@@ -43,7 +43,11 @@ impl Studio {
         }
         let url = |u: String| {
             let ok = u.starts_with("https://") || u.starts_with("http://localhost");
-            if ok { u } else { String::new() }
+            if ok {
+                u
+            } else {
+                String::new()
+            }
         };
         let color = |c: String| if is_hex_color(&c) { c } else { String::new() };
         Some(Self {

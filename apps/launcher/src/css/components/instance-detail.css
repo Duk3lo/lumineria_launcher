@@ -107,3 +107,14 @@
 }
 .tab-btn { display: inline-flex; align-items: center; gap: 6px; }
 .tab-btn .icon { width: 14px; height: 14px; }
+
+.instance-tabs, .content-actions { flex-wrap: wrap; }
+.content-actions input { min-width: 180px; flex: 1; }
+.content-actions button { white-space: nowrap; }
+.instance-controls { flex-wrap: wrap; }
+.pack-box { overflow-y: auto; }
+.pack-box input[type="checkbox"] { width: auto; margin-right: 6px; }
+#pack-files { overflow-y: auto; min-height: 80px; max-height: 32vh; }
+.pack-entry { display: flex; justify-content: space-between; gap: 12px; padding: 7px 4px; border-bottom: 1px solid var(--border-soft); }
+.pack-entry label:first-child { overflow-wrap: anywhere; }
+.pack-entry label + label { white-space: nowrap; }

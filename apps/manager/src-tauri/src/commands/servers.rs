@@ -141,6 +141,7 @@ pub async fn publish_packwiz(
     image: Option<protocol::PackwizImage>,
     featured: Option<bool>,
     server: Option<protocol::PackServerUpdate>,
+    bridge: Option<lumineria_common::bridge::Mode>,
 ) -> Result<(), ManagerError> {
     send(
         &state,
@@ -149,6 +150,7 @@ pub async fn publish_packwiz(
             pack_key,
             image,
             featured,
+            bridge,
             server: server.unwrap_or_default(),
         },
     )
@@ -162,6 +164,46 @@ pub async fn add_datapack(
     project_id: String,
 ) -> Result<(), ManagerError> {
     send(&state, ClientRequest::AddDatapack { id, project_id }).await
+}
+
+#[tauri::command]
+pub async fn import_local_pack(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<bool, ManagerError> {
+    use tauri_plugin_dialog::DialogExt;
+    let Some(file) = app
+        .dialog()
+        .file()
+        .add_filter("Modrinth y SKlauncher", &["mrpack", "skpack"])
+        .blocking_pick_file()
+    else {
+        return Ok(false);
+    };
+    let path = file
+        .into_path()
+        .map_err(|e| ManagerError::InvalidInput(e.to_string()))?;
+    let bytes = tokio::task::spawn_blocking(move || {
+        let file = std::fs::File::open(path)?;
+        lumineria_common::mrpack::server_pack(file).map_err(ManagerError::InvalidInput)
+    })
+    .await
+    .map_err(|e| ManagerError::InvalidInput(e.to_string()))??;
+    if bytes.len() > protocol::MAX_LOCAL_PACK {
+        return Err(ManagerError::InvalidInput(
+            "El pack supera los 40 MiB de transferencia.".into(),
+        ));
+    }
+    send(
+        &state,
+        ClientRequest::ImportLocalPack {
+            id,
+            data_base64: STANDARD.encode(bytes),
+        },
+    )
+    .await?;
+    Ok(true)
 }
 
 #[tauri::command]
@@ -551,4 +593,120 @@ pub async fn open_folder_in_os(path: String) -> Result<(), ManagerError> {
         .arg(&canonical)
         .spawn()?;
     Ok(())
+}
+
+#[tauri::command]
+pub async fn share_pack(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    hours: u16,
+    uses: u16,
+) -> Result<bool, ManagerError> {
+    use std::io::Read;
+    use tauri_plugin_dialog::DialogExt;
+    let Some(file) = app
+        .dialog()
+        .file()
+        .add_filter("Modpack de Lumineria o Modrinth", &["mrpack"])
+        .blocking_pick_file()
+    else {
+        return Ok(false);
+    };
+    let path = file
+        .into_path()
+        .map_err(|e| ManagerError::InvalidInput(e.to_string()))?;
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)?
+        .take(protocol::MAX_LOCAL_PACK as u64 + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() > protocol::MAX_LOCAL_PACK {
+        return Err(ManagerError::InvalidInput(
+            "El archivo supera 40 MiB. Exportá con enlaces de Modrinth.".into(),
+        ));
+    }
+    {
+        let mut zip = lumineria_common::mrpack::open_pack(std::io::Cursor::new(&bytes))
+            .map_err(ManagerError::InvalidInput)?;
+        lumineria_common::mrpack::read_index(&mut zip).map_err(ManagerError::InvalidInput)?;
+    }
+    send(
+        &state,
+        ClientRequest::SharePack {
+            data_base64: STANDARD.encode(bytes),
+            hours,
+            uses,
+        },
+    )
+    .await?;
+    Ok(true)
+}
+
+#[tauri::command]
+pub async fn manage_invite(
+    state: State<'_, AppState>,
+    code: String,
+    revoke: bool,
+) -> Result<(), ManagerError> {
+    if code.len() != 30 || !code.starts_with("LUM-") {
+        return Err(ManagerError::InvalidInput("Revisá el código.".into()));
+    }
+    send(&state, ClientRequest::ManageInvite { code, revoke }).await
+}
+
+#[tauri::command]
+pub async fn export_project(
+    state: State<'_, AppState>,
+    id: String,
+    invitation: Option<(u16, u16)>,
+) -> Result<(), ManagerError> {
+    send(&state, ClientRequest::ExportProject { id, invitation }).await
+}
+
+#[tauri::command]
+pub async fn save_project(
+    app: tauri::AppHandle,
+    data_base64: String,
+) -> Result<bool, ManagerError> {
+    use std::io::Write;
+    use tauri_plugin_dialog::DialogExt;
+    if data_base64.len() > protocol::MAX_LOCAL_PACK * 4 / 3 + 4 {
+        return Err(ManagerError::InvalidInput("El pack supera 40 MiB".into()));
+    }
+    let bytes = STANDARD
+        .decode(data_base64)
+        .map_err(|_| ManagerError::InvalidInput("Archivo inválido".into()))?;
+    let mut zip = lumineria_common::mrpack::open_pack(std::io::Cursor::new(&bytes))
+        .map_err(ManagerError::InvalidInput)?;
+    let index =
+        lumineria_common::mrpack::read_index(&mut zip).map_err(ManagerError::InvalidInput)?;
+    lumineria_common::mrpack::parse_index(&index, |_| true).map_err(ManagerError::InvalidInput)?;
+    let Some(dest) = app
+        .dialog()
+        .file()
+        .add_filter("Modrinth", &["mrpack"])
+        .set_file_name("modpack.mrpack")
+        .blocking_save_file()
+    else {
+        return Ok(false);
+    };
+    let path = dest
+        .into_path()
+        .map_err(|e| ManagerError::InvalidInput(e.to_string()))?
+        .with_extension("mrpack");
+    std::fs::File::create_new(path)?.write_all(&bytes)?;
+    Ok(true)
+}
+
+#[tauri::command]
+pub async fn change_project_mode(
+    state: State<'_, AppState>,
+    id: String,
+    mode: protocol::ProjectMode,
+    config: Option<ServerConfigParams>,
+) -> Result<(), ManagerError> {
+    send(
+        &state,
+        ClientRequest::ChangeProjectMode { id, mode, config },
+    )
+    .await
 }

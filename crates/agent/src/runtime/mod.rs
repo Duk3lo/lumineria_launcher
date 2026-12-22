@@ -245,7 +245,12 @@ pub fn available() -> Vec<String> {
 /// (los servidores anteriores no la tienen: son de contenedor).
 pub(crate) async fn for_server(id: &str) -> Result<Runtime, RuntimeError> {
     let runtimes = RUNTIMES.get().ok_or(RuntimeError::Unavailable)?;
-    let env = tokio::fs::read_to_string(runtimes.root.join(id).join("server.env"))
+    for_dir(&runtimes.root.join(id)).await
+}
+
+pub(crate) async fn for_dir(dir: &Path) -> Result<Runtime, RuntimeError> {
+    let runtimes = RUNTIMES.get().ok_or(RuntimeError::Unavailable)?;
+    let env = tokio::fs::read_to_string(dir.join("server.env"))
         .await
         .unwrap_or_default();
     match kind_from_env(&env) {
@@ -301,9 +306,40 @@ pub(crate) fn worlds_in_use() -> Result<RwLockReadGuard<'static, ()>, RuntimeErr
     })
 }
 
+// Serializa la comprobación y el lanzamiento hasta que el runtime registre el proceso.
+static STARTS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+async fn check_port(id: &str) -> Result<(), RuntimeError> {
+    let root = &RUNTIMES.get().ok_or(RuntimeError::Unavailable)?.root;
+    let env = tokio::fs::read_to_string(root.join(id).join("server.env"))
+        .await
+        .map_err(|e| RuntimeError::Other(format!("No pude leer server.env: {e}")))?;
+    let port = crate::api::utils::EnvFile::parse(&env)
+        .get("SERVER_PORT")
+        .unwrap_or("25565")
+        .parse::<u16>()
+        .map_err(|_| RuntimeError::Other("Puerto inválido".into()))?;
+    let peers = crate::docker::discovery::port_peers(root, id, port)
+        .map_err(|e| RuntimeError::Other(format!("No pude comprobar el puerto: {e}")))?;
+    for peer in peers {
+        if matches!(
+            for_server(&peer).await?.status(&peer).await,
+            ServerStatus::Running | ServerStatus::Restarting
+        ) {
+            return Err(RuntimeError::Other(format!(
+                "Detené {peer} antes de iniciar {id}. Ambos usan el puerto {port}."
+            )));
+        }
+    }
+    Ok(())
+}
+
 pub(crate) async fn start(id: &str) -> Result<(), RuntimeError> {
     let _worlds = worlds_in_use()?;
-    for_server(id).await?.start(id).await
+    let _start = STARTS.lock().await;
+    let runtime = for_server(id).await?;
+    check_port(id).await?;
+    runtime.start(id).await
 }
 
 pub(crate) async fn stop(id: &str) -> Result<(), RuntimeError> {
@@ -316,7 +352,10 @@ pub(crate) async fn kill(id: &str) -> Result<(), RuntimeError> {
 
 pub(crate) async fn restart(id: &str) -> Result<(), RuntimeError> {
     let _worlds = worlds_in_use()?;
-    for_server(id).await?.restart(id).await
+    let _start = STARTS.lock().await;
+    let runtime = for_server(id).await?;
+    check_port(id).await?;
+    runtime.restart(id).await
 }
 
 /// Crea el entorno de ejecución del servidor (contenedor, etc.) a partir de su tipo.

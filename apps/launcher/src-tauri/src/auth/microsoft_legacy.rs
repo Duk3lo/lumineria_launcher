@@ -1,4 +1,6 @@
-use crate::auth::microsoft::{minecraft_session, oauth_error, read_json, FLOW_LEGACY};
+use crate::auth::microsoft::{
+    connection_error, minecraft_session, oauth_error, read_json, FLOW_LEGACY,
+};
 use crate::auth::models::AuthSession;
 use crate::net;
 use std::sync::{Arc, Mutex};
@@ -11,21 +13,26 @@ const LEGACY_TOKEN_URL: &str = "https://login.live.com/oauth20_token.srf";
 const LEGACY_REDIRECT: &str = "https://login.live.com/oauth20_desktop.srf";
 const LEGACY_SCOPE: &str = "service::user.auth.xboxlive.com::MBI_SSL";
 
+fn exchange_form(code: &str) -> [(&'static str, &str); 5] {
+    [
+        ("client_id", LEGACY_CLIENT_ID),
+        ("grant_type", "authorization_code"),
+        ("code", code),
+        ("scope", LEGACY_SCOPE),
+        ("redirect_uri", LEGACY_REDIRECT),
+    ]
+}
+
 #[tauri::command]
 pub async fn ms_legacy_login(app: AppHandle) -> Result<AuthSession, String> {
     let code = wait_for_code(&app).await?;
     let resp = net::http_client()
         .post(LEGACY_TOKEN_URL)
-        .form(&[
-            ("client_id", LEGACY_CLIENT_ID),
-            ("grant_type", "authorization_code"),
-            ("code", &code),
-            ("redirect_uri", LEGACY_REDIRECT),
-        ])
+        .form(&exchange_form(&code))
         .send()
         .await
-        .map_err(|e| e.to_string())?;
-    let (_, body) = read_json(resp, "Microsoft").await?;
+        .map_err(|e| connection_error("Microsoft", e))?;
+    let (_, body) = read_json(resp, "Microsoft al canjear el código").await?;
     if let Some(err) = oauth_error(&body) {
         return Err(err);
     }
@@ -53,7 +60,7 @@ pub async fn refresh_legacy(refresh_token: String) -> Result<AuthSession, String
         ])
         .send()
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| connection_error("Microsoft", e))?;
     let (_, body) = read_json(resp, "Microsoft").await?;
     if let Some(err) = oauth_error(&body) {
         return Err(err);
@@ -117,7 +124,7 @@ async fn wait_for_code(app: &AppHandle) -> Result<String, String> {
         .initialization_script(AUTOFILL_SYNC_JS)
         .center()
         .on_navigation(move |url| {
-            if !url.as_str().starts_with(LEGACY_REDIRECT) {
+            if url.as_str().split('?').next() != Some(LEGACY_REDIRECT) {
                 return true;
             }
             let mut code = None;
@@ -125,7 +132,7 @@ async fn wait_for_code(app: &AppHandle) -> Result<String, String> {
             for (clave, valor) in url.query_pairs() {
                 match clave.as_ref() {
                     "code" => code = Some(valor.into_owned()),
-                    "error" | "error_description" => error = Some(valor.into_owned()),
+                    "error" => error = Some("Microsoft no autorizó el acceso. Volvé a intentarlo.".to_string()),
                     _ => {}
                 }
             }
@@ -142,7 +149,7 @@ async fn wait_for_code(app: &AppHandle) -> Result<String, String> {
             false
         })
         .build()
-        .unwrap();
+        .map_err(|_| "No se pudo abrir la ventana de Microsoft. Cerrá cualquier acceso pendiente y volvé a intentarlo.".to_string())?;
 
     let sender_close = sender.clone();
     window.on_window_event(move |event| {
@@ -165,6 +172,16 @@ async fn wait_for_code(app: &AppHandle) -> Result<String, String> {
         Err(_) => Err("Tiempo agotado".into()),
     };
 
-    let _ = window.close();
+    if let Err(e) = window.close() {
+        eprintln!("No se pudo cerrar la ventana de acceso: {e}");
+    }
     result
+}
+
+#[test]
+fn exchange_uses_authorization_scope() {
+    let form = exchange_form("prueba");
+    assert!(form.contains(&("scope", LEGACY_SCOPE)));
+    assert!(form.contains(&("code", "prueba")));
+    assert!(form.contains(&("redirect_uri", LEGACY_REDIRECT)));
 }

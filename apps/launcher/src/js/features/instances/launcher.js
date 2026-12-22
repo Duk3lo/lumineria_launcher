@@ -92,6 +92,9 @@ export async function sincronizarModpack(profileId, { silent = false } = {}) {
     syncingInstances.add(profileId);
     if (getInstanceState(profileId).phase === 'idle') setPhase(profileId, 'syncing');
     try {
+        if (profile.is_official && profile.bridge?.mode === 'required') {
+            await invoke('prepare_bridge', { id: profileId, enabled: true, preflight: true });
+        }
         // Prueba la URL guardada y, si falla, la misma ruta en los demás espejos.
         const packUrl = await invoke('resolve_pack_url', { url: profile.packwiz_url });
         if (!packUrl) {
@@ -160,10 +163,6 @@ export async function getRecommendedJava(mcVersion) {
 
 export async function prepararCliente(profileId, profile, { force = false, isLocal = false } = {}) {
     checkCancelled(profileId);
-    if (!profile.java_version) {
-        profile.java_version = await getRecommendedJava(profile.mc_version);
-    }
-
     const baseDir = await getBaseDirectory();
     const instanceDir = isLocal
         ? await invoke('get_minecraft_default_path')
@@ -185,23 +184,21 @@ export async function prepararCliente(profileId, profile, { force = false, isLoc
     await invoke('ensure_vanilla_version', { instanceDir, mcVersion: profile.mc_version });
     checkCancelled(profileId);
 
-    let javaPath = "java";
-    if (profile.java_version) {
-        updateStatus(`Verificando Java ${profile.java_version}...`);
-        updateCardProgress(profileId, 15, `Comprobando Java aislado...`);
+    const autoJava = !profile.java_version || profile.java_auto === true;
+    const resolveJava = versionId => invoke('installed_java_major', {instanceDir, versionId, mcVersion: profile.mc_version});
+    const major = autoJava ? await resolveJava(targetVersionId) : profile.java_version;
+    async function runtime(version) {
+        updateCardProgress(profileId, 15, 'Comprobando Java ' + version + '…');
         try {
-            javaPath = await invoke('verify_and_get_java', { version: profile.java_version, baseDir });
-        } catch (error) {
+            return await invoke('verify_and_get_java', { version, baseDir });
+        } catch {
             checkCancelled(profileId);
-            updateStatus(`Descargando Java aislado (${profile.java_version})...`);
-            updateCardProgress(profileId, 25, `Descargando Java ${profile.java_version}...`);
-            await invoke('download_java_command', { version: profile.java_version, baseDir });
-            javaPath = await invoke('verify_and_get_java', { version: profile.java_version, baseDir });
+            updateCardProgress(profileId, 25, 'Descargando Java ' + version + '…');
+            await invoke('download_java_command', { version, baseDir });
+            return invoke('verify_and_get_java', { version, baseDir });
         }
-    } else {
-        updateStatus("Usando Java del sistema...");
-        updateCardProgress(profileId, 15, "Verificando instalación...");
     }
+    let javaPath = await runtime(major);
     checkCancelled(profileId);
 
     let isInstalled = false;
@@ -251,6 +248,12 @@ export async function prepararCliente(profileId, profile, { force = false, isLoc
 
     const finalVersionId = profile.version_id || profile.mc_version;
 
+    if (autoJava) {
+        const resolved = await resolveJava(finalVersionId);
+        if (resolved !== major) javaPath = await runtime(resolved);
+        profile.java_auto = true;
+        profile.java_version = resolved;
+    }
     return { javaPath, instanceDir, targetVersionId: finalVersionId, wasAlreadyInstalled: isInstalled };
 }
 
@@ -270,9 +273,12 @@ export async function iniciarJuego(profileId, force = false, isLocal = false, lo
         try {
             session = await ensureFreshSession();
         } catch (e) {
-            console.warn('No se pudo renovar la sesión de Microsoft:', e);
-            updateStatus("Tu sesión venció. Iniciá sesión de nuevo.");
-            document.dispatchEvent(new CustomEvent('lumineria:require-login'));
+            updateStatus(`No se pudo renovar la sesión. ${e.message || e}`);
+            if (getAuthSession() === session && !session.temporary && session.refreshToken) {
+                const retry = await showConfirm('Podés volver a pulsar Jugar para reintentar sin perder la cuenta. ¿Querés iniciar sesión de nuevo ahora?', 'Microsoft');
+                if (!retry || getAuthSession() !== session) return;
+            }
+            if (getAuthSession() === session) document.dispatchEvent(new CustomEvent('lumineria:renew-login'));
             return;
         }
     }
@@ -283,6 +289,16 @@ export async function iniciarJuego(profileId, force = false, isLocal = false, lo
     updateCardProgress(profileId, 5, 'Preparando...');
 
     try {
+        const bridge = !isLocal && profile.is_official && profile.bridge;
+        let enabled = bridge && bridge.mode === 'required';
+        if (enabled) {
+            updateCardProgress(profileId, 5, 'Verificando puente de eventos...');
+            await invoke('prepare_bridge', { id: profileId, enabled, preflight: true });
+        }
+        if (bridge?.mode === 'optional') {
+            enabled = await showConfirm('¿Usar el puente de eventos en esta partida? Puede aportar datos de juego a Discord según tu privacidad.', 'Puente de eventos');
+        }
+        checkCancelled(profileId);
         const { javaPath, instanceDir, targetVersionId } = await prepararCliente(profileId, profile, { force, isLocal });
 
         if (profile.packwiz_url && !profile.last_checked_at) {
@@ -297,6 +313,16 @@ export async function iniciarJuego(profileId, force = false, isLocal = false, lo
             }
         }
         checkCancelled(profileId);
+
+        if (bridge) {
+            try {
+                await invoke('prepare_bridge', { id: profileId, enabled, preflight: false });
+            } catch (error) {
+                if (!enabled || bridge.mode !== 'optional' || !await showConfirm(String(error) + ' ¿Continuar sin el puente gestionado?', 'Puente de eventos')) throw error;
+                await invoke('prepare_bridge', { id: profileId, enabled: false, preflight: false });
+            }
+            checkCancelled(profileId);
+        }
 
         // Solo instancias propias: lo que pidan los jars de mods/ (también los puestos a mano).
         if (!isLocal && !profile.is_official) {
@@ -319,6 +345,9 @@ export async function iniciarJuego(profileId, force = false, isLocal = false, lo
             await invoke('launch_minecraft', {
                 options: {
                     profileId, title: profile.title, loaderName: profile.loader_name,
+                    presence: localStorage.getItem("lum.presence." + profileId) || "detailed",
+                    queryServer: localStorage.getItem("lum.queryServer." + profileId) !== "false",
+                    shareServer: localStorage.getItem("lum.shareServer." + profileId) !== "false",
                     instanceDir, versionId: targetVersionId, javaPath,
                     ramMinMb: getSettings().ramMinMb, ramMaxMb: getSettings().ramMaxMb,
                     extraJavaArgs: getSettings().javaArgsExtra || "",

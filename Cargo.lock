@@ -1106,18 +1106,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "craftping"
-version = "0.7.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "02434d58254bc0314d6519413a42c52e51ca2f358b698454d5495ae4775da966"
-dependencies = [
- "base64 0.22.1",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
 name = "crc32fast"
 version = "1.5.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3182,15 +3170,16 @@ name = "lumineria_launcher"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "craftping",
  "discord-rich-presence",
  "dotenvy",
  "futures-util",
  "hex",
+ "image",
  "keyring",
  "lumineria-common",
  "md5",
  "open",
+ "rand 0.8.8",
  "reqwest",
  "serde",
  "serde_json",
@@ -3199,6 +3188,7 @@ dependencies = [
  "sysinfo",
  "tauri",
  "tauri-build",
+ "tauri-plugin-dialog",
  "tauri-plugin-prevent-default",
  "tauri-plugin-process",
  "tauri-plugin-shell",
@@ -4617,6 +4607,7 @@ dependencies = [
  "hyper-util",
  "js-sys",
  "log",
+ "mime_guess",
  "percent-encoding",
  "pin-project-lite",
  "quinn",

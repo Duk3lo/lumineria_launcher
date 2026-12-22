@@ -4,6 +4,7 @@ mod docker;
 mod error;
 mod github;
 mod installer;
+mod invites;
 mod jar_check;
 mod own_mods;
 mod public_server;
@@ -264,6 +265,9 @@ async fn main() -> anyhow::Result<()> {
                     web_root: web_root.clone(),
                 },
             };
+            if public_server.is_some() {
+                invites::enable(&root, &web_root)?;
+            }
             let control = api::ws::serve(root, bind, publish_target, domain, token, web_root);
             let serving = async {
                 match public_server {

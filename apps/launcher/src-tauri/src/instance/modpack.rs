@@ -17,10 +17,11 @@ use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use tauri::Emitter;
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 
 const PARALLEL_DOWNLOADS: usize = 8;
 /// Carpetas que gestiona el launcher: un paquete no puede colar su propio juego.
-const RESERVED_DIRS: [&str; 3] = ["versions", "libraries", "runtime"];
+const RESERVED_DIRS: [&str; 4] = ["versions", "libraries", "runtime", ".lumineria-pack"];
 
 fn invalid(message: impl Into<String>) -> LauncherError {
     LauncherError::Validation(message.into())
@@ -29,7 +30,9 @@ fn invalid(message: impl Into<String>) -> LauncherError {
 fn relative_target(path: &str) -> Result<PathBuf, LauncherError> {
     let relative = pathguard::safe_relative(path).map_err(invalid)?;
     let first = path.split('/').next().unwrap_or_default();
-    if RESERVED_DIRS.iter().any(|d| d.eq_ignore_ascii_case(first)) {
+    if first.starts_with(".lumineria-")
+        || RESERVED_DIRS.iter().any(|d| d.eq_ignore_ascii_case(first))
+    {
         return Err(invalid(format!(
             "El paquete intenta escribir en una carpeta del launcher: {path:?}"
         )));
@@ -99,7 +102,7 @@ fn read_index<R: Read + Seek>(archive: &mut zip::ZipArchive<R>) -> Result<String
 }
 
 /// Extrae `overrides/` y después `client-overrides/` (que pisa al anterior).
-fn extract_overrides<R: Read + Seek>(
+pub(super) fn extract_overrides<R: Read + Seek>(
     archive: &mut zip::ZipArchive<R>,
     root: &Path,
     max_bytes: u64,
@@ -161,6 +164,96 @@ pub async fn install_modrinth_modpack(
     if !mrpack::is_valid_modrinth_id(&project_id) {
         return Err(invalid("Identificador de proyecto no válido."));
     }
+    install(app, instance_id, Some(project_id), None).await
+}
+
+#[tauri::command]
+pub async fn import_modpack(
+    app: tauri::AppHandle,
+    instance_id: String,
+    invitation: Option<String>,
+) -> Result<PackInfo, LauncherError> {
+    install(app, instance_id, None, invitation).await
+}
+
+fn valid_invite(code: &str) -> bool {
+    code.len() == 30
+        && code.strip_prefix("LUM-").is_some_and(|s| {
+            s.split('-')
+                .all(|part| part.len() == 8 && part.bytes().all(|c| c.is_ascii_hexdigit()))
+        })
+}
+
+async fn redeem(code: String, path: &Path) -> Result<(), LauncherError> {
+    use tokio::io::AsyncWriteExt;
+    let code = code.trim().to_ascii_uppercase();
+    if !valid_invite(&code) {
+        return Err(invalid(
+            "El código debe tener el formato LUM-XXXXXXXX-XXXXXXXX-XXXXXXXX.",
+        ));
+    }
+    let origin = std::env::var("LUMINERIA_INVITE_ORIGIN")
+        .unwrap_or_else(|_| "https://lumineria.duckdns.org".into());
+    let url =
+        reqwest::Url::parse(&origin).map_err(|_| invalid("Origen de invitaciones inválido."))?;
+    if url.scheme() != "https"
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.path() != "/"
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return Err(invalid("Configurá un origen HTTPS para las invitaciones."));
+    }
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(std::time::Duration::from_secs(180))
+        .build()
+        .map_err(|e| LauncherError::Network(e.to_string()))?;
+    let mut response = client
+        .post(format!("{}v1/invitaciones", url))
+        .body(code)
+        .send()
+        .await
+        .map_err(|_| {
+            LauncherError::Network("No se pudo contactar al agente de invitaciones.".into())
+        })?;
+    match response.status().as_u16() {
+        200 => (),
+        404 => return Err(invalid("Código inexistente, vencido o agotado.")),
+        429 => return Err(invalid("Demasiados intentos. Esperá un minuto.")),
+        _ => return Err(invalid("El servidor no pudo canjear el código.")),
+    }
+    let mut output = tokio::fs::File::create_new(path).await?;
+    let mut size = 0;
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|_| LauncherError::Network("Descarga de invitación interrumpida.".into()))?
+    {
+        size += chunk.len();
+        if size > 40 * 1024 * 1024 {
+            return Err(invalid("La invitación supera 40 MiB."));
+        }
+        output.write_all(&chunk).await?;
+    }
+    output.flush().await?;
+    Ok(())
+}
+
+#[test]
+fn comprueba_formato_invitacion() {
+    assert!(valid_invite("LUM-01ABCDEF-00000000-FFFFFFFF"));
+    assert!(!valid_invite("LUM-01ABCDEF-00000000-FFFFFFFZ"));
+    assert!(!valid_invite("https://otro.example"));
+}
+
+async fn install(
+    app: tauri::AppHandle,
+    instance_id: String,
+    project: Option<String>,
+    invitation: Option<String>,
+) -> Result<PackInfo, LauncherError> {
     pathguard::validate_id(&instance_id).map_err(invalid)?;
     if instance_id.starts_with('.') {
         return Err(invalid("Identificador de instancia no válido."));
@@ -176,6 +269,56 @@ pub async fn install_modrinth_modpack(
         return Err(invalid("Ya existe una instancia con ese identificador."));
     }
 
+    let work_path = instances.join(format!(".{instance_id}.part"));
+    tokio::fs::create_dir(&work_path).await?;
+    let work = Staging(work_path);
+    let (info, version) = prepare(
+        &app,
+        &instance_id,
+        project.as_deref(),
+        &work.0,
+        true,
+        invitation,
+    )
+    .await?;
+    let root = work.0.join("instance");
+    let source = work.0.join("pack.mrpack");
+    let target = root.clone();
+    blocking(move || super::maintenance::record(&target, &source, &version)).await?;
+    tokio::fs::rename(&root, &final_dir).await?;
+    Ok(info)
+}
+
+pub(super) fn confirm(
+    app: &tauri::AppHandle,
+    title: &str,
+    message: String,
+    ok: &str,
+) -> Result<(), LauncherError> {
+    if app
+        .dialog()
+        .message(message)
+        .title(title)
+        .buttons(MessageDialogButtons::OkCancelCustom(
+            ok.into(),
+            "Cancelar".into(),
+        ))
+        .blocking_show()
+    {
+        Ok(())
+    } else {
+        Err(LauncherError::Cancelled)
+    }
+}
+
+pub(super) async fn prepare(
+    app: &tauri::AppHandle,
+    instance_id: &str,
+    project: Option<&str>,
+    work: &Path,
+    importing: bool,
+    invitation: Option<String>,
+) -> Result<(PackInfo, String), LauncherError> {
     let progress = |done: usize, total: usize| {
         let _ = app.emit(
             "modpack-progress",
@@ -183,36 +326,96 @@ pub async fn install_modrinth_modpack(
         );
     };
 
-    let pack = modrinth::resolve_modpack(net::http_client(), &project_id, None)
-        .await
-        .map_err(LauncherError::Network)?
-        .ok_or_else(|| invalid("Este modpack no tiene ninguna versión estable."))?;
-    if !modrinth::is_trusted_download(&pack.url) {
-        return Err(invalid("La descarga no viene del CDN de Modrinth."));
+    let root = work.join("instance");
+    tokio::fs::create_dir(&root).await?;
+    let pack_path = work.join("pack.mrpack");
+    let mut exact = None;
+    if let Some(project_id) = project {
+        if !mrpack::is_valid_modrinth_id(project_id) {
+            return Err(invalid("Proyecto inválido."));
+        }
+        let pack = modrinth::resolve_modpack(net::http_client(), project_id, None)
+            .await
+            .map_err(LauncherError::Network)?
+            .ok_or_else(|| invalid("Este modpack no tiene ninguna versión estable."))?;
+        if !modrinth::is_trusted_download(&pack.url) {
+            return Err(invalid("La descarga no viene del CDN de Modrinth."));
+        }
+
+        exact = Some(format!(
+            "Modrinth {} · {} ({})",
+            project_id, pack.version_number, pack.version_id
+        ));
+        download_to(
+            &pack.url,
+            &pack_path,
+            (&pack.sha1, &pack.sha512),
+            MAX_PACK_BYTES,
+        )
+        .await?;
+    } else if let Some(code) = invitation {
+        redeem(code, &pack_path).await?;
+    } else {
+        let file = app
+            .dialog()
+            .file()
+            .add_filter(
+                "Modrinth, SKlauncher, CurseForge y MultiMC",
+                &["mrpack", "skpack", "zip"],
+            )
+            .blocking_pick_file()
+            .ok_or(LauncherError::Cancelled)?
+            .into_path()
+            .map_err(|e| invalid(e.to_string()))?;
+        let meta = tokio::fs::metadata(&file).await?;
+        if !meta.is_file() || meta.len() > MAX_PACK_BYTES {
+            return Err(invalid("Elegí un paquete de hasta 512 MiB."));
+        }
+        if file
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("zip"))
+        {
+            let dest = pack_path.clone();
+            blocking(move || super::portable::convert(&file, &dest)).await?;
+        } else {
+            tokio::fs::copy(file, &pack_path).await?;
+        }
     }
 
-    let work_path = instances.join(format!(".{instance_id}.part"));
-    tokio::fs::create_dir(&work_path).await?;
-    let work = Staging(work_path);
-    let root = work.0.join("instance");
-    tokio::fs::create_dir(&root).await?;
-    let pack_path = work.0.join("pack.mrpack");
-    download_to(
-        &pack.url,
-        &pack_path,
-        (&pack.sha1, &pack.sha512),
-        MAX_PACK_BYTES,
-    )
-    .await?;
-
     let path = pack_path.clone();
-    let (info, files) = blocking(move || {
+    let (info, files, local_version, pending, count) = blocking(move || {
         let mut archive = open_pack(std::fs::File::open(path)?)?;
-        parse_index(&read_index(&mut archive)?)
+        let text = read_index(&mut archive)?;
+        let (info, files) = parse_index(&text)?;
+        let data: serde_json::Value = serde_json::from_str(&text)?;
+        let version = data["versionId"]
+            .as_str()
+            .or_else(|| data["version"].as_str())
+            .unwrap_or("local")
+            .chars()
+            .take(80)
+            .collect::<String>();
+        let pending = data["pending"].as_array().map_or(0, Vec::len);
+        Ok((
+            info,
+            files,
+            version,
+            pending,
+            archive.len().saturating_sub(1),
+        ))
     })
     .await?;
 
+    let version = exact.unwrap_or(local_version);
     let total = files.len();
+    if importing || pending > 0 {
+        let warning = if pending > 0 {
+            format!("\nFaltan {pending} descargas manuales de CurseForge. Revisá descargas-curseforge.txt en la carpeta de la instancia antes de jugar.")
+        } else {
+            String::new()
+        };
+        confirm(app,"Revisar modpack",format!("{} · {}\nMinecraft {} · {} {}\n{} descargas y {} entradas locales.{}\nContinuá solo si confiás en el origen.",info.title,version,info.mc_version,info.loader,info.loader_version.as_deref().unwrap_or_default(),total,count,warning),"Continuar")?;
+    }
     let done = AtomicUsize::new(0);
     progress(0, total);
     // Se crean aquí (no en un `.map` del stream) para que el comando siga siendo `Send`.
@@ -235,8 +438,7 @@ pub async fn install_modrinth_modpack(
     })
     .await?;
 
-    tokio::fs::rename(&root, &final_dir).await?;
-    Ok(info)
+    Ok((info, version))
 }
 
 #[cfg(test)]

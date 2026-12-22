@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 pub async fn load_version_json(instance_dir: &Path, version_id: &str) -> Result<Value, String> {
+    crate::pathguard::validate_id(version_id)?;
     let path = instance_dir
         .join("versions")
         .join(version_id)
@@ -17,10 +18,21 @@ pub fn load_merged_version<'a>(
     instance_dir: &'a Path,
     version_id: &'a str,
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Value, String>> + Send + 'a>> {
+    load_chain(instance_dir, version_id, 0)
+}
+
+fn load_chain<'a>(
+    instance_dir: &'a Path,
+    version_id: &'a str,
+    depth: u8,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Value, String>> + Send + 'a>> {
     Box::pin(async move {
+        if depth >= 16 {
+            return Err("Herencia circular o demasiado profunda.".into());
+        }
         let mut current = load_version_json(instance_dir, version_id).await?;
         if let Some(parent_id) = current["inheritsFrom"].as_str().map(|s| s.to_string()) {
-            let parent = load_merged_version(instance_dir, &parent_id).await?;
+            let parent = load_chain(instance_dir, &parent_id, depth + 1).await?;
             let vanilla_id = parent["_vanillaId"]
                 .as_str()
                 .unwrap_or(&parent_id)
@@ -52,7 +64,7 @@ pub fn merge_versions(parent: Value, mut child: Value) -> Value {
         child["arguments"][key] = Value::Array(merged);
     }
 
-    for key in ["assetIndex", "downloads", "assets"] {
+    for key in ["assetIndex", "downloads", "assets", "javaVersion"] {
         if child.get(key).map(Value::is_null).unwrap_or(true) {
             child[key] = parent[key].clone();
         }
@@ -104,4 +116,26 @@ pub fn dedupe_libraries(libs: &[Value]) -> Vec<Value> {
         }
     }
     order.into_iter().filter_map(|k| map.remove(&k)).collect()
+}
+
+#[test]
+fn hereda_java_de_snapshot_antes_de_aplicar_la_tabla() {
+    let parent = serde_json::json!({"id":"22w13oneblockatatime","javaVersion":{"majorVersion":17}});
+    let resolved = merge_versions(
+        parent,
+        serde_json::json!({"inheritsFrom":"22w13oneblockatatime"}),
+    );
+    assert_eq!(
+        crate::java::manifest_java(&resolved, "22w13oneblockatatime").unwrap(),
+        17
+    );
+    assert_eq!(
+        crate::java::manifest_java(&serde_json::json!({}), "1.21.1").unwrap(),
+        21
+    );
+    assert!(crate::java::manifest_java(
+        &serde_json::json!({"javaVersion":{"majorVersion":-1}}),
+        "1.21.1"
+    )
+    .is_err());
 }

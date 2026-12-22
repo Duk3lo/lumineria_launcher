@@ -146,6 +146,7 @@ fn check_hello(first: &str) -> Result<ServerEvent, String> {
                 version: PROTOCOL_VERSION,
                 agent_version: env!("CARGO_PKG_VERSION").to_string(),
                 runtimes: crate::runtime::available(),
+                capabilities: capabilities(crate::invites::enabled()),
             })
         }
         Ok(ClientRequest::Hello { version, .. }) => Err(incompatible(&format!(
@@ -422,4 +423,32 @@ mod tests {
         assert!(!token_matches("abd", "abc"));
         assert!(!token_matches("", "abc"));
     }
+}
+
+fn capabilities(invites: bool) -> Vec<String> {
+    let mut list = vec![
+        "event_bridge".into(),
+        "pack_server".into(),
+        "project_modes".into(),
+    ];
+    if invites {
+        list.push("pack_invites".into());
+    }
+    list
+}
+#[test]
+fn solo_anuncia_invitaciones_con_servidor_publico() {
+    assert_eq!(
+        capabilities(false),
+        ["event_bridge", "pack_server", "project_modes"]
+    );
+    assert_eq!(
+        capabilities(true),
+        [
+            "event_bridge",
+            "pack_server",
+            "project_modes",
+            "pack_invites"
+        ]
+    );
 }

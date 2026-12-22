@@ -1,4 +1,4 @@
-use anyhow::Result;
+use anyhow::{Context, Result};
 use lumineria_common::catalog::PackServer;
 use protocol::PackServerUpdate;
 use serde::{Deserialize, Serialize};
@@ -8,6 +8,8 @@ use tokio::fs;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ModpackEntry {
+    #[serde(default)]
+    pub bridge: lumineria_common::bridge::Bridge,
     pub title: String,
     pub mc_version: String,
     pub version_id: String,
@@ -34,12 +36,22 @@ pub fn is_client_loader(name: &str) -> bool {
 }
 
 /// Entrada actual de `key` en modpacks.json, si existe.
-pub async fn read_entry(database_dir: &Path, key: &str) -> Option<ModpackEntry> {
-    let data = fs::read_to_string(database_dir.join("modpacks.json"))
-        .await
-        .ok()?;
-    let mut map: HashMap<String, ModpackEntry> = serde_json::from_str(&data).ok()?;
-    map.remove(key)
+pub async fn read_entry(database_dir: &Path, key: &str) -> Result<Option<ModpackEntry>> {
+    let path = database_dir.join("modpacks.json");
+    if !path.try_exists()? {
+        return Ok(None);
+    }
+    let data = fs::read_to_string(path).await?;
+    let mut map: HashMap<String, ModpackEntry> =
+        serde_json::from_str(&data).context("Catálogo incompatible o dañado")?;
+    Ok(map.remove(key))
+}
+
+async fn save_catalog(path: &Path, json: &str) -> Result<()> {
+    let tmp = tempfile::NamedTempFile::new_in(path.parent().context("Ruta de catálogo inválida")?)?;
+    fs::write(tmp.path(), json).await?;
+    tmp.persist(path)?;
+    Ok(())
 }
 
 /// Valores finales de `featured` y `server`: lo no indicado se conserva de la
@@ -63,9 +75,9 @@ pub async fn upsert_entry(database_dir: &Path, key: &str, entry: ModpackEntry) -
     fs::create_dir_all(database_dir).await?;
     let json_path = database_dir.join("modpacks.json");
 
-    let mut map: HashMap<String, ModpackEntry> = if json_path.exists() {
+    let mut map: HashMap<String, ModpackEntry> = if json_path.try_exists()? {
         let data = fs::read_to_string(&json_path).await?;
-        serde_json::from_str(&data).unwrap_or_default()
+        serde_json::from_str(&data).context("Catálogo incompatible o dañado")?
     } else {
         HashMap::new()
     };
@@ -81,21 +93,22 @@ pub async fn upsert_entry(database_dir: &Path, key: &str, entry: ModpackEntry) -
     map.retain(|_, e| is_client_loader(&e.loader_name));
 
     let json = serde_json::to_string_pretty(&map)?;
-    fs::write(json_path, json).await?;
+    save_catalog(&json_path, &json).await?;
     Ok(())
 }
 
 pub async fn remove_entry(database_dir: &Path, key: &str) -> Result<bool> {
     let json_path = database_dir.join("modpacks.json");
-    if !json_path.exists() {
+    if !json_path.try_exists()? {
         return Ok(false);
     }
     let data = fs::read_to_string(&json_path).await?;
-    let mut map: HashMap<String, ModpackEntry> = serde_json::from_str(&data).unwrap_or_default();
+    let mut map: HashMap<String, ModpackEntry> =
+        serde_json::from_str(&data).context("Catálogo incompatible o dañado")?;
     let existed = map.remove(key).is_some();
     if existed {
         let json = serde_json::to_string_pretty(&map)?;
-        fs::write(json_path, json).await?;
+        save_catalog(&json_path, &json).await?;
     }
     Ok(existed)
 }
@@ -179,4 +192,15 @@ mod tests {
             assert!(!is_client_loader(name), "{name} no debería publicarse");
         }
     }
+}
+
+#[tokio::test]
+async fn conserva_catalogo_incompatible() {
+    let temp = tempfile::tempdir().unwrap();
+    let file = temp.path().join("modpacks.json");
+    let old = r#"{"evento":{"bridge":{"mode":"futuro"}}}"#;
+    fs::write(&file, old).await.unwrap();
+    let entry=serde_json::from_str(r#"{"title":"T","mc_version":"1.21.1","version_id":"v","java_version":21,"loader_name":"Fabric","loader_url":"","packwiz_url":"p","image":""}"#).unwrap();
+    assert!(upsert_entry(temp.path(), "nuevo", entry).await.is_err());
+    assert_eq!(fs::read_to_string(file).await.unwrap(), old);
 }

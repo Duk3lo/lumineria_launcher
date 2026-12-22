@@ -126,3 +126,9 @@ pub fn now_ts() -> i64 {
         .unwrap()
         .as_secs() as i64
 }
+
+#[cfg(test)]
+pub(crate) fn test_channel() -> (DiscordHandle, Receiver<DiscordCommand>) {
+    let (tx, rx) = channel();
+    (DiscordHandle { tx }, rx)
+}

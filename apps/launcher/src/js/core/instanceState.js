@@ -44,13 +44,34 @@ export function subscribeInstance(fn) {
     });
 }
 
+const playStarts = new Map();
+export function playedMinutes(id) {
+    return Math.floor((Number(localStorage.getItem('lum.playtime.' + id)) || 0) / 60000);
+}
+export function recordSession(id, start, end) {
+    const key = 'lum.playtime.' + id;
+    if (end > start) localStorage.setItem(key, String((Number(localStorage.getItem(key)) || 0) + end - start));
+}
 let started = false;
 /** El backend (Rust) manda sobre «jugando»: se enlaza una sola vez. */
 export function initInstanceState() {
     if (started) return;
     started = true;
-    listen('game-started', (e) => setPhase(e.payload.id, 'running'));
-    listen('game-stopped', (e) => setPhase(e.payload.id, 'idle'));
+    listen('game-started', ({payload:{id}}) => {
+        playStarts.set(id, Date.now());
+        setPhase(id, 'running');
+    });
+    listen('game-stopped', ({payload:{id}}) => {
+        setPhase(id, 'idle');
+        const start = playStarts.get(id);
+        playStarts.delete(id);
+        if (start === undefined) return;
+        try {
+            recordSession(id,start,Date.now());
+            const badge = document.getElementById('played-' + id);
+            if (badge) badge.textContent = playedMinutes(id) + ' min';
+        } catch { console.warn('No se pudo guardar el tiempo de juego.'); }
+    });
     // Si el launcher se recargó con el juego abierto, el backend es quien sabe la verdad.
     invoke('running_instance_ids')
         .then((ids) => ids.forEach((id) => { if (getInstanceState(id).phase === 'idle') setPhase(id, 'running'); }))

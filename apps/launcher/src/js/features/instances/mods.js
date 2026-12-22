@@ -1,3 +1,4 @@
+import { placeholders } from '../../ui/loading.js';
 import { getProfiles, listMods, toggleMod } from '../../core/state.js';
 import { refreshCardStatus } from '../../ui/ui.js';
 import { createEl, setMessage } from '../../core/domSafety.js';
@@ -61,7 +62,7 @@ export async function renderModsForInstance(profileId) {
     const own = isOwnInstance(profile);
     configureSubtabs(profile, own, profileChanged);
 
-    setMessage(modsListEl, 'mods-empty-state', 'Cargando mods...');
+    if (profileChanged || !modsListEl.childElementCount) modsListEl.replaceChildren(...placeholders(5));
     modsSearchInput.value = '';
 
     try {
@@ -73,6 +74,7 @@ export async function renderModsForInstance(profileId) {
         renderModsList(currentMods);
         loadPackMeta(profileId, profile?.packwiz_url);
     } catch (e) {
+        if (profileId !== currentProfileId) return;
         setMessage(modsListEl, 'mods-empty-state', `Error al leer la carpeta de mods: ${e}`);
         console.error(e);
     }

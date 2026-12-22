@@ -60,7 +60,7 @@ async fn adopt_instance_assets(instance_dir: &Path, shared: &Path) {
 }
 
 pub async fn ensure_assets(
-    window: &tauri::Window,
+    window: Option<&tauri::Window>,
     instance_dir: &Path,
     version_json: &Value,
     cancel: &Arc<std::sync::atomic::AtomicBool>,
@@ -92,10 +92,11 @@ pub async fn ensure_assets(
             .await
             .map_err(|e| format!("Sin conexión al descargar el índice de assets: {}", e))?;
         let raw = resp.text().await.map_err(|e| e.to_string())?;
-        tokio::fs::write(&index_path, &raw)
+        let index = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
+        write_atomic(&index_path, raw.as_bytes())
             .await
             .map_err(|e| e.to_string())?;
-        serde_json::from_str(&raw).map_err(|e| e.to_string())?
+        index
     };
     let objects_dir = assets.join("objects");
     let objects = index_json["objects"]
@@ -106,6 +107,9 @@ pub async fn ensure_assets(
 
     for meta in objects.values() {
         if let Some(hash) = meta["hash"].as_str() {
+            if hash.len() != 40 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return Err("Hash de recurso inválido.".into());
+            }
             let dest = objects_dir.join(&hash[0..2]).join(hash);
             if !dest.exists() {
                 pending.push(hash.to_string());
@@ -126,7 +130,7 @@ pub async fn ensure_assets(
             let client = net::download_client().clone();
             let objects_dir = objects_dir_shared.clone();
             let done = done.clone();
-            let window = window.clone();
+            let window = window.cloned();
             let cancel = cancel_shared.clone();
 
             async move {
@@ -176,10 +180,12 @@ pub async fn ensure_assets(
                 }
 
                 let n = done.fetch_add(1, Ordering::SeqCst) + 1;
-                let _ = window.emit(
-                    "assets-progress",
-                    serde_json::json!({ "done": n, "total": total }),
-                );
+                if let Some(window) = window {
+                    let _ = window.emit(
+                        "assets-progress",
+                        serde_json::json!({ "done": n, "total": total }),
+                    );
+                }
                 Ok::<(), String>(())
             }
         })
@@ -205,7 +211,7 @@ pub async fn ensure_assets(
 }
 
 /// Escribe en un temporal y lo renombra: nadie ve un asset a medio escribir.
-async fn write_atomic(dest: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub(super) async fn write_atomic(dest: &Path, bytes: &[u8]) -> std::io::Result<()> {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let part = dest.with_extension(format!("{}.part", NEXT.fetch_add(1, Ordering::Relaxed)));
     tokio::fs::write(&part, bytes).await?;

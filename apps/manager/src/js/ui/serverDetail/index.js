@@ -1,3 +1,5 @@
+import { showProjectMode } from './mode.js';
+import { projectMode } from '../../features/projectMode.js';
 import { setServerStatus, initActionState } from './actionState.js';
 import { serversStore, current, setCurrentServer, clearCurrentServer } from '../../core/appState.js';
 import {
@@ -135,6 +137,8 @@ export function initServerDetail() {
 
 export async function openServerDetail(server) {
     lastStatus = null;
+    lastMode = projectMode(server);
+    showProjectMode(server);
     setCurrentServer({ id: server.id, type: server.server_type, mcVersion: server.mc_version, icon: server.icon ?? null });
 
     try { localStorage.setItem('lumineria.lastServerId', server.id); } catch { /* sin almacenamiento */ }
@@ -156,6 +160,34 @@ export async function openServerDetail(server) {
 
     // "Solo pack": no hay servidor que arrancar ni consola que mirar.
     const packOnly = Boolean(server.pack_only);
+    const byId = id => document.getElementById(id);
+    byId('pack-toolbar').classList.toggle('hidden', !packOnly && !server.has_pack);
+    const create = byId('pack-create-server');
+    create.classList.toggle('hidden', !packOnly);
+    create.pack = server;
+    create.disabled = create.dataset.supported !== 'true' || !server.engine_build;
+    create.title = create.disabled ? 'Actualizá el agente y comprobá la versión del cargador.' : 'Usar una copia independiente de esta versión';
+    byId('pack-publish').onclick = () => byId('tab-btn-publish').click();
+    byId('pack-share').onclick = () => {
+        byId('tab-btn-publish').click();
+        const summary = byId('invite-summary');
+        summary.parentElement.open = true;
+        summary.scrollIntoView({ block: 'center' });
+    };
+    byId('invite-summary').parentElement.open = false;
+    byId('invite-code').value = '';
+    byId('invite-copy').disabled = true;
+    if (!byId('invite-code').disabled) byId('invite-status').textContent = '';
+    byId('pw-visible').checked = true;
+    byId('pw-visible').dispatchEvent(new Event('change'));
+    byId('pw-bridge').value = '';
+    for (const id of ['pw-publish-featured', 'pw-publish-server-address', 'pw-publish-server-port', 'pw-publish-image']) {
+        const input = byId(id);
+        if (input.type === 'checkbox') input.checked = false;
+        else input.value = '';
+        delete input.dataset.touched;
+    }
+    byId('btn-pw-sync-server').classList.toggle('hidden', packOnly);
     document.querySelectorAll('.server-only').forEach(el => el.classList.toggle('hidden', packOnly));
 
     const defaultTab = packOnly ? 'tab-packwiz' : 'tab-console';
@@ -181,11 +213,17 @@ export async function openServerDetail(server) {
 }
 
 let lastStatus = null;
+let lastMode = null;
 
 function syncCurrentServer(servers) {
     if (!current.id) return;
     const match = servers.find(s => s.id === current.id);
     if (!match) return;
+    if (projectMode(match) !== lastMode) {
+        void openServerDetail(match);
+        return;
+    }
+    if (match.status !== lastStatus) showProjectMode(match);
     setCurrentServer({ icon: match.icon ?? null });
     updateDetailStatus(match.status);
 }

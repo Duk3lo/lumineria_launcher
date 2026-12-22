@@ -1,13 +1,13 @@
 use serde::Deserialize;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter};
-use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Mutex;
 
 use crate::auth::offline::is_valid_minecraft_username;
 use crate::auth::session::list_accounts;
-use crate::discord::{now_ts, DiscordCommand, DiscordHandle};
+use crate::discord::DiscordHandle;
 use crate::presence::{
     update_game_status, update_instance_status, GameMode, GameStatus, RunningInstance,
 };
@@ -15,11 +15,6 @@ use crate::presence::{
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ModEvent {
-    ServerJoin {
-        host: String,
-        port: u16,
-    },
-    ServerLeave,
     GameState {
         profile_id: String,
         mode: GameMode,
@@ -34,10 +29,7 @@ pub enum ModEvent {
         server_icon: Option<String>,
     },
     /// El servidor pidió entrar con otro nombre. Solo se pregunta al jugador: nada cambia sin confirmarlo.
-    RenameRequest {
-        profile_id: String,
-        name: String,
-    },
+    RenameRequest { profile_id: String, name: String },
 }
 
 pub async fn start_ipc_bridge(
@@ -72,8 +64,8 @@ async fn handle_connection(
     let mut line = String::new();
     loop {
         line.clear();
-        match reader.read_line(&mut line).await {
-            Ok(0) => break,
+        match (&mut reader).take(8193).read_line(&mut line).await {
+            Ok(0 | 8193) => break,
             Ok(_) => {
                 if let Ok(event) = serde_json::from_str::<ModEvent>(line.trim()) {
                     handle_event(event, &app, &discord, &running_instances).await;
@@ -84,31 +76,56 @@ async fn handle_connection(
     }
 }
 
+fn profile_for_bridge(running: &[RunningInstance], bridge: &str) -> Option<String> {
+    running
+        .iter()
+        .find(|i| !bridge.is_empty() && i.bridge_id == bridge)
+        .map(|i| i.profile_id.clone())
+}
+
 async fn handle_event(
     event: ModEvent,
     app: &AppHandle,
     discord: &DiscordHandle,
     running_instances: &Arc<Mutex<Vec<RunningInstance>>>,
 ) {
+    let bridge = match &event {
+        ModEvent::RenameRequest { profile_id, .. }
+        | ModEvent::GameState { profile_id, .. }
+        | ModEvent::StatusUpdate { profile_id, .. } => profile_id,
+    };
+    let Some(id) = profile_for_bridge(&running_instances.lock().await, bridge) else {
+        return;
+    };
     match event {
-        ModEvent::RenameRequest { profile_id, name } => {
-            handle_rename_request(app, running_instances, &profile_id, &name).await;
+        ModEvent::RenameRequest { name, .. } => {
+            handle_rename_request(app, running_instances, &id, &name).await;
         }
         ModEvent::GameState {
-            profile_id,
+            profile_id: _,
             mode,
             dimension,
             players_online,
         } => {
+            if !(0..=100000).contains(&players_online)
+                || dimension.as_ref().is_some_and(|d| {
+                    d.len() > 128
+                        || !d
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b":_/-.".contains(&b))
+                })
+            {
+                return;
+            }
             let game = GameStatus {
                 mode,
                 dimension,
                 players_online,
             };
-            update_game_status(running_instances, discord, &profile_id, game).await;
+            update_game_status(running_instances, discord, &id, game).await;
         }
         ModEvent::StatusUpdate {
-            profile_id,
+            profile_id: _,
             players_online,
             max_players,
             server_name,
@@ -117,45 +134,13 @@ async fn handle_event(
             update_instance_status(
                 running_instances,
                 discord,
-                &profile_id,
+                &id,
                 players_online,
                 max_players,
                 server_name,
                 server_icon,
             )
             .await;
-        }
-        ModEvent::ServerJoin { host, port } => {
-            let (state_text, large_text) = match ping_server(&host, port).await {
-                Some((motd, _favicon)) => (motd, format!("{}:{}", host, port)),
-                None => (
-                    "Conectado a un servidor".to_string(),
-                    format!("{}:{}", host, port),
-                ),
-            };
-
-            discord.send(DiscordCommand::UpdateActivity {
-                details: "Jugando en un servidor".into(),
-                state: state_text,
-                large_image: Some("server_default".into()),
-                large_text: Some(large_text),
-                small_image: Some("launcher_icon".into()),
-                small_text: Some("Lumineria Launcher".into()),
-                start_timestamp: Some(now_ts()),
-                party_size: None,
-            });
-        }
-        ModEvent::ServerLeave => {
-            discord.send(DiscordCommand::UpdateActivity {
-                details: "En el menú principal".into(),
-                state: String::new(),
-                large_image: Some("launcher_icon".into()),
-                large_text: None,
-                small_image: None,
-                small_text: None,
-                start_timestamp: Some(now_ts()),
-                party_size: None,
-            });
         }
     }
 }
@@ -206,36 +191,6 @@ async fn active_account_is_offline(app: &AppHandle) -> bool {
     }
 }
 
-async fn ping_server(host: &str, port: u16) -> Option<(String, Vec<u8>)> {
-    let mut stream = TcpStream::connect((host, port)).await.ok()?;
-    let pong = craftping::tokio::ping(&mut stream, host, port).await.ok()?;
-    let motd = pong
-        .description
-        .map(|d| extract_motd(&d))
-        .unwrap_or_default();
-    let favicon = pong.favicon.unwrap_or_default();
-    Some((motd, favicon))
-}
-
-fn extract_motd(value: &serde_json::Value) -> String {
-    match value {
-        serde_json::Value::String(s) => s.clone(),
-        serde_json::Value::Object(_) => {
-            let mut out = String::new();
-            if let Some(t) = value.get("text").and_then(|t| t.as_str()) {
-                out.push_str(t);
-            }
-            if let Some(extra) = value.get("extra").and_then(|e| e.as_array()) {
-                for part in extra {
-                    out.push_str(&extract_motd(part));
-                }
-            }
-            out
-        }
-        _ => String::new(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::rename_is_allowed;
@@ -277,4 +232,19 @@ mod tests {
         }
         assert!(!rename_is_allowed(&"a".repeat(17), true, true));
     }
+}
+
+#[test]
+fn descarta_mensajes_de_una_sesion_anterior() {
+    let running = [RunningInstance {
+        profile_id: "perfil".into(),
+        bridge_id: "actual".into(),
+        ..Default::default()
+    }];
+    assert_eq!(profile_for_bridge(&running, "anterior"), None);
+    assert_eq!(profile_for_bridge(&running, "perfil"), None);
+    assert_eq!(
+        profile_for_bridge(&running, "actual").as_deref(),
+        Some("perfil")
+    );
 }

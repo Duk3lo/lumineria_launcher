@@ -4,8 +4,7 @@
 
 use super::user_mods::{
     checked_instance_dir, download_verified, is_official_profile, read_manifest, validation,
-    write_manifest, UserMod,
-    MAX_JAR_BYTES,
+    write_manifest, UserMod, MAX_JAR_BYTES,
 };
 use crate::error::LauncherError;
 use crate::{net, pathguard};
@@ -50,8 +49,8 @@ fn scan_mods(mods_dir: &Path, loader: &str) -> Scan {
         if !disabled && !name.ends_with(".jar") {
             continue;
         }
-        let small_file = std::fs::metadata(entry.path())
-            .is_ok_and(|m| m.is_file() && m.len() <= MAX_JAR_BYTES);
+        let small_file =
+            std::fs::metadata(entry.path()).is_ok_and(|m| m.is_file() && m.len() <= MAX_JAR_BYTES);
         if !small_file {
             continue;
         }
@@ -86,8 +85,7 @@ fn candidates<'a>(slug: &'a str, loader: &'a str) -> Vec<(&'a str, &'a str)> {
 
 /// El slug se deduce del id: solo vale el jar que de verdad aporta alguno de los ids pedidos.
 fn provides_any(jar: &[u8], loader: &str, ids: &BTreeSet<String>) -> bool {
-    inspect_jar(Cursor::new(jar), Some(loader))
-        .is_some_and(|info| !info.provides.is_disjoint(ids))
+    inspect_jar(Cursor::new(jar), Some(loader)).is_some_and(|info| !info.provides.is_disjoint(ids))
 }
 
 enum Failure {
@@ -101,7 +99,8 @@ async fn resolve(
     loader: &str,
 ) -> Result<Option<ResolvedVersion>, Failure> {
     for (project, project_loader) in candidates(slug, loader) {
-        match modrinth::resolve_latest(net::http_client(), project, mc_version, project_loader).await
+        match modrinth::resolve_latest(net::http_client(), project, mc_version, project_loader)
+            .await
         {
             Ok(Some(version)) => return Ok(Some(version)),
             Ok(None) => {}

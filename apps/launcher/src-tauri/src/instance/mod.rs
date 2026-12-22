@@ -1,12 +1,18 @@
+pub mod batch;
+pub mod bridge;
 pub mod catalog_sync;
 pub mod dependencies;
+pub mod export;
 pub mod featured;
+pub mod library;
+pub mod maintenance;
 pub mod models;
 pub mod modpack;
 pub mod mods;
 pub mod pack_defaults;
 pub mod pack_mods;
 pub mod packwiz;
+mod portable;
 pub mod profiles;
 pub mod reset;
 pub mod status;

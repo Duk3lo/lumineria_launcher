@@ -50,7 +50,27 @@ pub async fn load_profiles(base_dir: String) -> Result<Value, LauncherError> {
         return Ok(default_profiles);
     }
     let data = tokio::fs::read_to_string(&path).await?;
-    Ok(serde_json::from_str(&data)?)
+    let mut profiles: Value = serde_json::from_str(&data)?;
+    migrate_profiles(&mut profiles)?;
+    Ok(profiles)
+}
+
+fn migrate_profiles(profiles: &mut Value) -> Result<(), LauncherError> {
+    let entries = profiles
+        .as_object_mut()
+        .ok_or_else(|| LauncherError::Validation("Se esperaba un mapa de perfiles.".into()))?;
+    for profile in entries.values_mut() {
+        if let Some(mc) = profile["mc_version"].as_str() {
+            if profile.get("java_auto").is_none() {
+                // En perfiles antiguos solo inferimos la selección automática si coincide con la recomendación histórica.
+                profile["java_auto"] = Value::Bool(
+                    profile["java_version"].is_null()
+                        || profile["java_version"] == lumineria_common::java::java_major_for(mc),
+                );
+            }
+        }
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -63,14 +83,21 @@ pub async fn save_profile(
     tokio::fs::create_dir_all(&base_dir).await?;
 
     let mut profiles: Value = if path.exists() {
-        let data = tokio::fs::read_to_string(&path).await.unwrap_or_default();
-        serde_json::from_str(&data).unwrap_or(serde_json::json!({}))
+        let data = tokio::fs::read_to_string(&path).await?;
+        serde_json::from_str(&data)?
     } else {
         serde_json::json!({})
     };
 
+    if !profiles.is_object() || !profile_data.is_object() {
+        return Err(LauncherError::Validation(
+            "Formato de perfiles inválido. Se conservó el original.".into(),
+        ));
+    }
     profiles[&profile_id] = profile_data;
-    tokio::fs::write(&path, serde_json::to_string_pretty(&profiles).unwrap()).await?;
+    let mut tmp = tempfile::NamedTempFile::new_in(&base_dir)?;
+    serde_json::to_writer_pretty(&mut tmp, &profiles)?;
+    tmp.persist(path).map_err(|e| e.error)?;
     Ok(())
 }
 
@@ -330,7 +357,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn save_profile_persiste_y_tolera_json_corrupto() {
+    async fn save_profile_persiste_y_protege_json_corrupto() {
         let dir = tmp("save");
         save_profile(dir.clone(), "a".into(), serde_json::json!({ "x": 1 }))
             .await
@@ -344,11 +371,13 @@ mod tests {
 
         std::fs::write(PathBuf::from(&dir).join("profiles.json"), "{roto").unwrap();
         assert!(load_profiles(dir.clone()).await.is_err());
-        save_profile(dir.clone(), "c".into(), serde_json::json!(true))
+        assert!(save_profile(dir.clone(), "c".into(), serde_json::json!({}))
             .await
-            .unwrap();
-        let v = load_profiles(dir.clone()).await.unwrap();
-        assert_eq!(v["c"], true);
+            .is_err());
+        assert_eq!(
+            std::fs::read(PathBuf::from(&dir).join("profiles.json")).unwrap(),
+            b"{roto"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -364,4 +393,17 @@ mod tests {
         assert_eq!(c["api_url"], "http://x/m.json");
         let _ = std::fs::remove_dir_all(&dir);
     }
+}
+
+#[test]
+fn migracion_idempotente_conserva_java_y_campos_desconocidos() {
+    let mut profiles = serde_json::json!({"a":{"mc_version":"22w13oneblockatatime","java_version":21,"x":42},"b":{"mc_version":"1.20.1","java_version":21},"c":{"mc_version":"1.21.1","java_version":21,"java_auto":false}});
+    migrate_profiles(&mut profiles).unwrap();
+    assert_eq!(profiles["a"]["java_auto"], true);
+    assert_eq!(profiles["a"]["x"], 42);
+    assert_eq!(profiles["b"]["java_auto"], false);
+    assert_eq!(profiles["c"]["java_auto"], false);
+    let first = profiles.clone();
+    migrate_profiles(&mut profiles).unwrap();
+    assert_eq!(profiles, first);
 }

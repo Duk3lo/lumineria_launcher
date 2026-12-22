@@ -5,8 +5,8 @@ import { applyActionState } from './serverDetail/actionState.js';
 // y, si la acción falla, enseña un error comprensible en vez de perderlo en consola.
 export function withGuard(btn, fn, loadingLabel = null) {
     if (!btn) return;
-    const originalText = btn.textContent;
     btn.onclick = async () => {
+        const originalText = btn.textContent;
         if (btn.disabled) return;
         btn.disabled = true;
         btn.classList.add('is-loading');

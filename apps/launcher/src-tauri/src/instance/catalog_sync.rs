@@ -9,7 +9,8 @@ use crate::error::LauncherError;
 use crate::instance::profiles;
 use crate::{net, pathguard};
 
-const FIELDS_TO_SYNC: [&str; 8] = [
+const FIELDS_TO_SYNC: [&str; 9] = [
+    "bridge",
     "title",
     "mc_version",
     "version_id",
