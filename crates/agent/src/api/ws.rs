@@ -430,6 +430,8 @@ fn capabilities(invites: bool) -> Vec<String> {
         "event_bridge".into(),
         "pack_server".into(),
         "project_modes".into(),
+        "studio_selection".into(),
+        "pack_catalog".into(),
     ];
     if invites {
         list.push("pack_invites".into());
@@ -440,7 +442,13 @@ fn capabilities(invites: bool) -> Vec<String> {
 fn solo_anuncia_invitaciones_con_servidor_publico() {
     assert_eq!(
         capabilities(false),
-        ["event_bridge", "pack_server", "project_modes"]
+        [
+            "event_bridge",
+            "pack_server",
+            "project_modes",
+            "studio_selection",
+            "pack_catalog"
+        ]
     );
     assert_eq!(
         capabilities(true),
@@ -448,6 +456,8 @@ fn solo_anuncia_invitaciones_con_servidor_publico() {
             "event_bridge",
             "pack_server",
             "project_modes",
+            "studio_selection",
+            "pack_catalog",
             "pack_invites"
         ]
     );

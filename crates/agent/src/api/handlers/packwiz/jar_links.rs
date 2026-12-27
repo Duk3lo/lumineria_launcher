@@ -217,11 +217,42 @@ async fn undo(
 
 /// `.pw.toml` que ya describe este mismo archivo (mismo hash), si existe.
 pub(super) async fn find_duplicate(pack_dir: &Path, bytes: &[u8]) -> Option<PathBuf> {
-    snapshot_pw_tomls(pack_dir)
+    for (path, raw) in snapshot_pw_tomls(pack_dir).await {
+        if !meta_bytes_match(&raw, bytes) {
+            continue;
+        }
+        let rel = path.strip_prefix(pack_dir).unwrap_or(&path);
+        let meta = std::str::from_utf8(&raw)
+            .ok()
+            .and_then(|text| toml::from_str::<ModMeta>(text).ok())?;
+        // Si se perdió su jar hay que volver a guardarlo.
+        if !crate::own_mods::missing_jar(pack_dir, &rel.to_string_lossy(), &meta).await {
+            return Some(path);
+        }
+    }
+    None
+}
+
+/// La ficha descarga de una release de GitHub que ya no existe. Ante la duda
+/// (sin red, otro error) se da por buena.
+pub(super) async fn release_is_gone(meta: &Path) -> bool {
+    let url = tokio::fs::read_to_string(meta)
         .await
-        .into_iter()
-        .find(|(_, meta)| meta_bytes_match(meta, bytes))
-        .map(|(path, _)| path)
+        .ok()
+        .and_then(|text| toml::from_str::<ModMeta>(&text).ok())
+        .and_then(|meta| meta.download.url)
+        .filter(|url| url.starts_with("https://github.com/"));
+    let (Some(url), Ok(client)) = (
+        url,
+        reqwest::Client::builder()
+            .user_agent(USER_AGENT)
+            .timeout(LOOKUP_TIMEOUT)
+            .build(),
+    ) else {
+        return false;
+    };
+    let response = client.head(url).send().await;
+    response.is_ok_and(|r| r.status() == reqwest::StatusCode::NOT_FOUND)
 }
 
 /// Comprueba si un `.pw.toml` (en bytes) describe el archivo `bytes`.

@@ -225,6 +225,7 @@
                 </aside>
                 <div class="publish-page">
                     <section class="card">
+                        <div class="field"><label for="st-scope">Marca de</label><select id="st-scope"></select><small id="st-scope-state" class="muted" role="status"></small><button id="btn-st-inherit" type="button" class="secondary-btn btn-sm hidden">Usar la marca general</button></div>
                         <div class="field"><label for="st-name">Nombre</label><input type="text" id="st-name" maxlength="40" /></div>
                         <div class="field"><label for="st-tagline">Frase</label><input type="text" id="st-tagline" maxlength="90" /></div>
                         <div class="field"><label for="st-accent">Color principal</label><input type="color" id="st-accent" /></div>
@@ -235,6 +236,16 @@
                     <section class="card">
                         <h3 class="card-title">Código para tus jugadores</h3>
                         <div class="row"><code id="st-code"></code><button id="btn-st-copy" type="button" class="secondary-btn btn-sm">Copiar</button></div>
+                    </section>
+                    <section class="card stack">
+                        <h3 class="card-title">Compilar mods de la organización</h3>
+                        <p class="card-desc">Para incluir o quitar mods, abrí un modpack y usá «Mods de tu estudio».</p>
+                        <label for="st-org">Organización de GitHub</label>
+                        <div class="row"><input id="st-org" list="st-organizations" placeholder="KondraCreations"><datalist id="st-organizations"></datalist><button id="st-org-load" class="secondary-btn">Consultar</button></div>
+                        <label for="st-repo">Repositorio</label><select id="st-repo"></select>
+                        <label for="st-tag">Etiqueta para release en borrador (opcional)</label><input id="st-tag" maxlength="80" placeholder="v1.0.0">
+                        <button id="st-build" class="secondary-btn" disabled>Compilar la matriz en este repositorio</button>
+                        <small id="st-org-status" role="status">Se usa la sesión de GitHub CLI de este equipo.</small>
                     </section>
                     <div class="publish-actions">
                         <button id="btn-st-publish" type="button" class="primary-btn">Publicar estudio</button>
@@ -257,6 +268,7 @@
                         <button id="library-servers" class="secondary-btn" aria-pressed="false">Servidores</button>
                         <button id="btn-refresh-list" class="secondary-btn"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-refresh-cw"></use></svg>Actualizar lista</button>
                     </div>
+                    <small id="library-studio" class="muted" role="status"></small>
                     <div id="server-grid" class="profiles-grid"></div>
                 </div>
             </div>
@@ -385,7 +397,7 @@
 
                                 <div class="card">
                                     <h3 class="card-title">Buscar o añadir</h3>
-                                    <p class="card-desc">Nombre del mod o enlace directo.</p>
+                                    <p class="card-desc">Nombre del mod, repositorio de GitHub o enlace público al JAR de una release.</p>
                                     <div class="stack">
                                         <div class="row">
                                             <input type="text" id="pw-add-input" aria-label="Nombre o enlace del mod"
@@ -413,7 +425,7 @@
                                     <p class="card-desc">Sube un .jar, .zip o un archivo de configuración (.json, .txt…) al pack.</p>
                                     <div class="stack">
                                         <div class="row">
-                                            <input type="file" id="pw-upload-custom" accept=".jar,.zip" aria-label="Archivo .jar o .zip">
+                                            <input type="file" id="pw-upload-custom" accept=".jar,.zip,.txt,.cfg,.json,.json5,.toml,.properties,.yaml,.yml,.conf,.ini,.snbt" aria-label="Archivo .jar o .zip">
                                             <button id="btn-pw-upload-custom" class="primary-btn"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-upload"></use></svg>Subir</button>
                                         </div>
                                         <label for="pw-upload-custom-category">Carpeta</label>
@@ -422,7 +434,10 @@
                                             <option value="resourcepacks">Resourcepacks</option>
                                             <option value="shaderpacks">Shaderpacks</option>
                                             <option value="config">Config</option>
-                                            <option value="lumineria-defaults">Valores iniciales del launcher (options.txt)</option>
+                                            <option value="lumineria-defaults/config">Archivos iniciales → config</option>
+                                            <option value="lumineria-defaults/shaderpacks">Archivos iniciales → shaderpacks</option>
+                                            <option value="lumineria-defaults/resourcepacks">Archivos iniciales → resourcepacks</option>
+                                            <option value="lumineria-defaults">Archivos iniciales → raíz de Minecraft</option>
                                             <option value="root">Raíz</option>
                                             <option value="custom">Carpeta personalizada...</option>
                                         </select>
@@ -439,6 +454,24 @@
                                         <button id="btn-pw-remove" class="btn-danger"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-trash"></use></svg>Quitar mod</button>
                                     </div>
                                 </div>
+                            </div>
+
+                            <!-- MODS DEL ESTUDIO -->
+                            <div class="card stack hidden" id="ps-card">
+                                <div class="toolbar">
+                                    <h3 class="card-title">Mods de tu estudio</h3>
+                                    <label class="row spacer" title="Al abrir el Manager y cada 5 minutos. No publica el pack"><input id="ps-auto" type="checkbox"><span>Incluir y actualizar automáticamente</span></label>
+                                    <button id="ps-scan" type="button" class="secondary-btn btn-sm">Volver a buscar</button>
+                                </div>
+                                <div class="row">
+                                    <input id="ps-org" aria-label="Organización o repositorio de GitHub" placeholder="Organización, o cuenta/repositorio" maxlength="201">
+                                    <button id="ps-org-add" type="button" class="secondary-btn">Añadir estudio</button>
+                                </div>
+                                <div id="ps-studios" class="toolbar" role="group" aria-label="Estudios de este modpack"></div>
+                                <div id="ps-list" class="stack"></div>
+                                <small id="ps-status" role="status"></small>
+                                <button id="ps-login" type="button" class="primary-btn hidden">Iniciar sesión en GitHub</button>
+                                <button id="ps-apply" type="button" class="primary-btn hidden">Aplicar cambios al modpack</button>
                             </div>
 
                             <!-- MODS INSTALADOS -->

@@ -1,0 +1,116 @@
+name: Compilar mods del estudio
+on:
+  workflow_dispatch:
+    inputs:
+      organizacion:
+        description: Organización propietaria de los proyectos
+        required: true
+        default: KondraCreations
+      etiqueta:
+        description: Etiqueta opcional para preparar una release en borrador con los JAR
+        required: false
+      proyectos:
+        description: 'Lista JSON, p. ej. [{"repo":"kondra-creatures","ref":"SHA del commit","java":"21","tarea":"build","jars":"build/libs/*.jar"}]'
+        required: false
+permissions:
+  contents: read
+jobs:
+  compilar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.proyectos || vars.STUDIO_BUILD_MATRIX) }}
+    steps:
+      - name: Validar origen y revisión
+        env:
+          ORG: ${{ inputs.organizacion }}
+          REPO: ${{ matrix.repo }}
+          REVISION: ${{ matrix.ref }}
+        run: |
+          [[ "$ORG" =~ ^[A-Za-z0-9][A-Za-z0-9-]*$ ]]
+          [[ "$REPO" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]
+          [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]]
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.organizacion }}/${{ matrix.repo }}
+          ref: ${{ matrix.ref }}
+          token: ${{ secrets.STUDIO_REPOS_READ || github.token }}
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+      - uses: gradle/actions/setup-gradle@v4
+        if: matrix.gradle
+        with:
+          gradle-version: ${{ matrix.gradle }}
+      - name: Compilar
+        env:
+          TAREA: ${{ matrix.tarea }}
+          GRADLE_VERSION: ${{ matrix.gradle }}
+        run: |
+          [[ "$TAREA" =~ ^[a-zA-Z:][a-zA-Z0-9:_-]*$ ]]
+          if [[ -f gradlew ]]; then bash gradlew "$TAREA"
+          elif [[ -n "$GRADLE_VERSION" ]]; then gradle "$TAREA"
+          else echo "Falta gradlew. Indicá la versión de Gradle en la matriz." >&2; exit 1
+          fi
+      - name: Recoger JAR de distribución
+        env:
+          PATRON: ${{ matrix.jars }}
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, shutil
+          root = pathlib.Path.cwd()
+          out = root / ".entrega"
+          out.mkdir()
+          for path in root.glob(os.environ["PATRON"]):
+              if not path.resolve().is_relative_to(root) or not path.is_file():
+                  continue
+              if path.suffix != ".jar" or path.name.endswith(("-sources.jar", "-javadoc.jar", "-dev.jar")):
+                  continue
+              destino = out / path.relative_to(root)
+              destino.parent.mkdir(parents=True, exist_ok=True)
+              shutil.copyfile(path, destino)
+          if not any(out.rglob("*.jar")):
+              raise SystemExit("La compilación no produjo JAR de distribución.")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.repo }}-${{ strategy.job-index }}
+          path: .entrega/
+          if-no-files-found: error
+
+  preparar-release:
+    if: inputs.etiqueta != ''
+    needs: compilar
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: entregas
+      - name: Preparar borrador de distribución
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          ETIQUETA: ${{ inputs.etiqueta }}
+          REVISION: ${{ github.sha }}
+        run: |
+          [[ "$ETIQUETA" =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$ ]]
+          archivos=()
+          declare -A nombres
+          while IFS= read -r -d '' archivo; do
+            nombre=${archivo##*/}
+            [[ "$nombre" =~ ^[a-zA-Z0-9][a-zA-Z0-9._+-]*[.]jar$ ]]
+            if [[ -n "${nombres[$nombre]:-}" ]]; then
+              echo "Hay dos JAR con el mismo nombre. Elegí una variante por entrega." >&2
+              exit 1
+            fi
+            nombres[$nombre]=1
+            archivos+=("$archivo")
+          done < <(find entregas -type f -name '*.jar' -print0)
+          (( ${#archivos[@]} > 0 ))
+          gh release create "$ETIQUETA" "${archivos[@]}" --repo "$REPO" --target "$REVISION" --draft --title "$ETIQUETA" --notes "Mods compilados por el estudio."

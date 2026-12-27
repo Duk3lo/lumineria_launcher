@@ -234,7 +234,48 @@ async fn add_flow_stores_own_jar_with_meta() {
 
     assert!(pack.join("mods/mio.pw.toml").exists());
     let mods = collect_mods_with_sides(&pack).await;
-    assert!(mods.iter().any(|m| m.filename == "mods/mio.jar"));
+    let propio = mods.iter().find(|m| m.filename == "mods/mio.jar").unwrap();
+    assert_eq!(
+        propio.hash.as_deref(),
+        Some(crate::own_mods::sha256_hex(b"jar").as_str())
+    );
+    assert!(propio.github_release.is_none());
+    assert!(pack.join("_jars/mods/mio.jar").exists());
+    assert!(!mods
+        .iter()
+        .any(|m| crate::own_mods::is_internal(&m.filename)));
+
+    let jar = pack.join("_jars/mods/mio.jar");
+    std::fs::remove_file(&jar).unwrap();
+    let perdido = collect_mods_with_sides(&pack).await;
+    let perdido = perdido
+        .iter()
+        .find(|m| m.filename == "mods/mio.jar")
+        .unwrap();
+    assert!(perdido.missing_file && perdido.hash.is_some());
+    assert!(super::jar_links::find_duplicate(&pack, b"jar")
+        .await
+        .is_none());
+    let error = crate::own_mods::refresh_own_jars(&pack, "https://x.example/p")
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("mio.jar"), "{error}");
+    std::fs::write(&jar, b"jar").unwrap();
+    assert!(super::jar_links::find_duplicate(&pack, b"jar")
+        .await
+        .is_some());
+
+    let server = pack.join("servidor");
+    crate::own_mods::stage_for_server(&pack, &server)
+        .await
+        .unwrap();
+    assert!(server.join("mods/mio.jar").exists());
+    std::fs::remove_file(server.join("mods/mio.jar")).unwrap();
+    std::fs::remove_file(pack.join("mods/mio.pw.toml")).unwrap();
+    crate::own_mods::stage_for_server(&pack, &server)
+        .await
+        .unwrap();
+    assert!(!server.join("mods/mio.jar").exists());
 }
 
 async fn next_ack(rx: &mut mpsc::UnboundedReceiver<ServerEvent>) -> ServerEvent {
@@ -343,4 +384,35 @@ fn detecta_mods_bloqueados_por_su_autor() {
         "This mod is excluded from the CurseForge API and must be downloaded manually."
     ));
     assert!(!is_blocked_by_author("Failed to add project: 404"));
+}
+
+#[tokio::test]
+async fn un_mod_enlazado_pasa_a_propio_sin_perder_lado_ni_pagina() {
+    let tmp = tempfile::tempdir().unwrap();
+    let pack = tmp.path().join("packwiz");
+    std::fs::create_dir_all(pack.join("mods")).unwrap();
+    let old = pack.join("mods/mio-1-0-fabric.pw.toml");
+    std::fs::write(
+        &old,
+        "name = \"Mio\"\nfilename = \"mio-1.0-fabric.jar\"\nside = \"client\"\nwebsite = \"https://github.com/Estudio\"\n[download]\nurl = \"https://github.com/Estudio/publicos/releases/download/v1/mio.jar\"\n",
+    )
+    .unwrap();
+    crate::own_mods::adopt_meta(&old, &pack, "mods", "mio-1.0.jar")
+        .await
+        .unwrap();
+    crate::own_mods::store_own_jar(&pack, "mods", "mio-1.0.jar", b"jar", "http://localhost/s1")
+        .await
+        .unwrap();
+    crate::own_mods::refresh_own_jars(&pack, "https://x.example/p")
+        .await
+        .unwrap();
+    assert!(!old.exists());
+    let meta = std::fs::read_to_string(pack.join("mods/mio-1.0.pw.toml")).unwrap();
+    for parte in [
+        "side = \"client\"",
+        "website = \"https://github.com/Estudio\"",
+        "url = \"https://x.example/p/_jars/mods/mio-1.0.jar\"",
+    ] {
+        assert!(meta.contains(parte), "{meta}");
+    }
 }

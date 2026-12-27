@@ -96,6 +96,8 @@ pub struct Selection {
     name: String,
     dependencies: BTreeMap<String, String>,
     paths: Vec<String>,
+    #[serde(default)]
+    urls: BTreeMap<String, String>,
     lookup: bool,
     embed: bool,
     client: Vec<String>,
@@ -146,7 +148,7 @@ fn collect(root: &Path, selection: &Selection) -> Result<(Vec<Selected>, Vec<Str
         }
         total += size;
         let mut hash = String::new();
-        if !rel.starts_with("config/") && selection.lookup {
+        if !rel.starts_with("config/") && selection.lookup && !selection.urls.contains_key(rel) {
             let mut digest = Sha512::new();
             let mut input = File::open(&path)?.take(size + 1);
             let mut chunk = [0u8; 65536];
@@ -229,7 +231,40 @@ fn write_pack(
         let client = selection.client.contains(&file.rel)
             || file.rel.starts_with("resourcepacks/")
             || file.rel.starts_with("shaderpacks/");
-        if let Some(link) = links.get(&file.hash) {
+        let manual;
+        let link = if let Some(url) = selection.urls.get(&file.rel) {
+            let parsed = reqwest::Url::parse(url).map_err(invalid)?;
+            if !mrpack::is_allowed_url(url)
+                || parsed.query().is_some()
+                || parsed.fragment().is_some()
+                || !parsed.path().to_ascii_lowercase().ends_with(".jar")
+                || !file.rel.starts_with("mods/")
+            {
+                return Err(invalid(format!("{} necesita un enlace HTTPS público y directo a un JAR de GitHub, GitLab o Modrinth.", file.rel)));
+            }
+            let mut sha1 = sha1::Sha1::new();
+            let mut sha512 = Sha512::new();
+            let mut input = File::open(&file.path)?.take(file.size + 1);
+            let mut buffer = [0; 65536];
+            let mut size = 0;
+            loop {
+                let n = input.read(&mut buffer)?;
+                if n == 0 {
+                    break;
+                }
+                size += n as u64;
+                sha1.update(&buffer[..n]);
+                sha512.update(&buffer[..n]);
+            }
+            if size != file.size {
+                return Err(invalid("Cambió el tamaño del mod seleccionado."));
+            }
+            manual = json!({"url":url,"hashes":{"sha1":hex::encode(sha1.finalize()), "sha512":hex::encode(sha512.finalize())}});
+            Some(&manual)
+        } else {
+            links.get(&file.hash)
+        };
+        if let Some(link) = link {
             entries.push(json!({"path":file.rel,"downloads":[link["url"]],"hashes":link["hashes"],
                 "fileSize":file.size,"env":{"client":"required","server":if client {"unsupported"} else {"required"}}}));
         } else {
@@ -317,7 +352,7 @@ pub async fn export_pack(
         match write_pack(out, &selection, &files, &links) {
             Ok(embedded) => {
                 *LAST_EXPORT.lock().map_err(invalid)? = path.parent().map(Path::to_owned);
-                Ok(json!({"filename":path.file_name().and_then(|s|s.to_str()),"total":files.len(),"linked":files.iter().filter(|file|links.contains_key(&file.hash)).count(),"embedded": embedded,"missing":missing}))
+                Ok(json!({"filename":path.file_name().and_then(|s|s.to_str()),"total":files.len(),"linked":files.iter().filter(|file|selection.urls.contains_key(&file.rel) || links.contains_key(&file.hash)).count(),"embedded": embedded,"missing":missing}))
             },
             Err(e) => {
                 fs::remove_file(path)?;
@@ -342,6 +377,7 @@ mod tests {
                 ("fabric-loader".into(), "0.16.0".into()),
             ]),
             paths: vec![],
+            urls: BTreeMap::new(),
             lookup: false,
             embed: false,
             client: vec![],
@@ -394,6 +430,41 @@ mod tests {
             assert_eq!(fs::read(dest.join(path)).unwrap(), b"abc");
         }
         assert!(!dest.join("accounts.json").exists());
+    }
+
+    #[test]
+    fn enlace_individual_exporta_firmas_sin_incrustar() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::create_dir(root.join("mods")).unwrap();
+        fs::write(root.join("mods/a.jar"), b"abc").unwrap();
+        let mut s = selection();
+        s.paths.push("mods/a.jar".into());
+        let url = "https://github.com/estudio/mod/releases/download/v1/a.jar";
+        s.urls.insert("mods/a.jar".into(), url.into());
+        let (files, _) = collect(root, &s).unwrap();
+        let out = root.join("ejemplo.mrpack");
+        assert!(
+            write_pack(File::create(&out).unwrap(), &s, &files, &BTreeMap::new())
+                .unwrap()
+                .is_empty()
+        );
+        let mut zip = mrpack::open_pack(File::open(&out).unwrap()).unwrap();
+        assert_eq!(zip.len(), 1);
+        let (_, entries) =
+            mrpack::parse_index(&mrpack::read_index(&mut zip).unwrap(), |_| true).unwrap();
+        assert_eq!(entries[0].downloads, [url]);
+        assert_eq!(
+            entries[0].hashes.sha512,
+            hex::encode(Sha512::digest(b"abc"))
+        );
+        assert_eq!(
+            entries[0].hashes.sha1,
+            hex::encode(sha1::Sha1::digest(b"abc"))
+        );
+        s.urls
+            .insert("mods/a.jar".into(), "http://example.com/a.jar".into());
+        assert!(write_pack(File::create(out).unwrap(), &s, &files, &BTreeMap::new()).is_err());
     }
 
     #[test]

@@ -9,6 +9,7 @@ use crate::error::LauncherError;
 use crate::pathguard;
 use std::path::Path;
 
+#[cfg(test)]
 const DEFAULTS_FILE: &str = "lumineria-defaults/options.txt";
 const MARKER: &str = ".lumineria_defaults_aplicados";
 const MAX_BYTES: u64 = 64 * 1024;
@@ -46,22 +47,123 @@ pub fn merge_options(existing: &str, defaults: &str) -> String {
 
 /// Aplica los valores iniciales si el pack los trae y aún no se aplicaron. Devuelve `true` si lo hizo.
 pub fn apply(instance_dir: &Path) -> Result<bool, LauncherError> {
-    let marker = instance_dir.join(MARKER);
-    let source = instance_dir.join(DEFAULTS_FILE);
-    if marker.exists() || !source.is_file() {
+    use std::fs;
+    let tree = instance_dir.join("lumineria-defaults");
+    if !tree.try_exists()? || !tree.symlink_metadata()?.is_dir() {
         return Ok(false);
     }
-    if std::fs::metadata(&source)?.len() > MAX_BYTES {
-        return Err(LauncherError::Validation(
-            "El archivo de valores iniciales del pack es demasiado grande.".into(),
-        ));
+    let marker = instance_dir.join(MARKER);
+    let tree_marker = instance_dir.join(".lumineria_archivos_iniciales");
+    if tree_marker.try_exists()? {
+        return Ok(false);
     }
-    let defaults = std::fs::read_to_string(&source)?;
-    let target = instance_dir.join("options.txt");
-    let existing = std::fs::read_to_string(&target).unwrap_or_default();
-    std::fs::write(&target, merge_options(&existing, &defaults))?;
-    std::fs::write(marker, "ok")?;
-    Ok(true)
+    let mut pending = vec![std::path::PathBuf::new()];
+    let mut changed = false;
+    let mut count = 0;
+    let mut remaining = lumineria_common::mrpack::MAX_OVERRIDE_BYTES;
+    while let Some(folder) = pending.pop() {
+        for entry in fs::read_dir(tree.join(&folder))? {
+            let entry = entry?;
+            count += 1;
+            if count > lumineria_common::mrpack::MAX_ZIP_ENTRIES {
+                return Err(LauncherError::Validation(
+                    "Demasiados archivos iniciales.".into(),
+                ));
+            }
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else { continue };
+            if name.starts_with('.') || lumineria_common::mrpack::safe_relative(name).is_err() {
+                continue;
+            }
+            let rel = folder.join(name);
+            let target = instance_dir.join(&rel);
+            let kind = entry.file_type()?;
+            if kind.is_dir() {
+                if folder.as_os_str().is_empty()
+                    && !["config", "resourcepacks", "shaderpacks"].contains(&name)
+                {
+                    continue;
+                }
+                match fs::symlink_metadata(&target) {
+                    Ok(meta) if !meta.is_dir() => continue,
+                    Ok(_) => (),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => fs::create_dir(&target)?,
+                    Err(e) => return Err(e.into()),
+                }
+                pending.push(rel);
+                continue;
+            }
+            if !kind.is_file() {
+                continue;
+            }
+            let options = rel == Path::new("options.txt");
+            let existing = match fs::symlink_metadata(&target) {
+                Ok(meta) if options && meta.is_file() => true,
+                Ok(_) => continue,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+                Err(e) => return Err(e.into()),
+            };
+            let ext = rel
+                .extension()
+                .and_then(|v| v.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            let allowed = if rel.starts_with("shaderpacks") || rel.starts_with("resourcepacks") {
+                ext == "zip"
+            } else {
+                [
+                    "txt",
+                    "cfg",
+                    "json",
+                    "json5",
+                    "toml",
+                    "properties",
+                    "yml",
+                    "yaml",
+                    "conf",
+                    "ini",
+                    "snbt",
+                ]
+                .contains(&ext.as_str())
+            };
+            if !allowed {
+                continue;
+            }
+            let mut tmp = tempfile::NamedTempFile::new_in(target.parent().unwrap_or(instance_dir))?;
+            if options {
+                if marker.try_exists()? {
+                    continue;
+                }
+                if entry.metadata()?.len() > MAX_BYTES {
+                    return Err(LauncherError::Validation(
+                        "options.txt supera los 64 KiB.".into(),
+                    ));
+                }
+                let previous = if existing {
+                    fs::read_to_string(&target)?
+                } else {
+                    String::new()
+                };
+                use std::io::Write;
+                tmp.write_all(
+                    merge_options(&previous, &fs::read_to_string(entry.path())?).as_bytes(),
+                )?;
+                tmp.persist(&target).map_err(|e| e.error)?;
+                fs::File::create_new(&marker)?;
+            } else {
+                lumineria_common::mrpack::copy_limited(
+                    &mut fs::File::open(entry.path())?,
+                    &mut tmp,
+                    &mut remaining,
+                )
+                .map_err(LauncherError::Validation)?;
+                tmp.persist_noclobber(&target).map_err(|e| e.error)?;
+            }
+            changed = true;
+        }
+    }
+    fs::File::create_new(tree_marker)?;
+    Ok(changed)
 }
 
 #[tauri::command]
@@ -108,6 +210,39 @@ mod tests {
             "lang:en_us\n"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn instala_el_arbol_una_vez_y_respeta_archivos_personales() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        for name in [
+            "config/estudio/color.json",
+            "config/local.toml",
+            "shaderpacks/luz.zip",
+            "avisos.txt",
+        ] {
+            let path = root.join("lumineria-defaults").join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, b"pack").unwrap();
+        }
+        std::fs::create_dir(root.join("config")).unwrap();
+        std::fs::write(root.join("config/local.toml"), b"personal").unwrap();
+        assert!(apply(root).unwrap());
+        for name in [
+            "config/estudio/color.json",
+            "shaderpacks/luz.zip",
+            "avisos.txt",
+        ] {
+            assert_eq!(std::fs::read(root.join(name)).unwrap(), b"pack");
+        }
+        assert_eq!(
+            std::fs::read(root.join("config/local.toml")).unwrap(),
+            b"personal"
+        );
+        std::fs::remove_file(root.join("avisos.txt")).unwrap();
+        assert!(!apply(root).unwrap());
+        assert!(!root.join("avisos.txt").exists());
     }
 
     #[test]

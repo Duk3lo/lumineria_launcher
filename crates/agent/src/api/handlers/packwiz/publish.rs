@@ -3,6 +3,7 @@ use super::sync::sync_mods_to_running_server;
 use crate::api::state::{with_busy_guard, AppState};
 use crate::api::utils::EnvFile;
 use crate::own_mods;
+use crate::publication;
 use crate::publisher::PublishTarget;
 use crate::system::packwiz;
 use lumineria_common::bridge::{self, Bridge, Mode};
@@ -135,6 +136,7 @@ impl PublishJob {
         self.init_pack().await?;
         self.refresh_own_jars().await?;
         self.refresh_pack().await?;
+        let published = publication::Record::new(&self.pack_key, &self.pack_dir);
         let target = target.read().await.clone();
         if matches!(target, PublishTarget::Github { .. }) {
             crate::github::validate_pack(&self.pack_dir).map_err(|e| format!("❌ {e:#}"))?;
@@ -144,7 +146,15 @@ impl PublishJob {
             .await?;
         self.log("✅ modpacks.json actualizado localmente.");
 
-        self.upload(&target).await
+        self.upload(&target).await?;
+        if let Err(e) = published.save(&self.dest_dir) {
+            self.log(format!("⚠️ No pude anotar la publicación: {e}"));
+        }
+        let _ = self.tx.send(ServerEvent::Ack {
+            ok: true,
+            message: Some("Publicación completada".into()),
+        });
+        Ok(())
     }
 
     async fn init_pack(&self) -> Result<(), String> {
@@ -306,6 +316,7 @@ impl PublishJob {
             mc_version: meta.mc_version,
             featured,
             server,
+            studio: publication::read_brand(&self.dest_dir),
         };
         crate::installer::packwiz_db::upsert_entry(&self.database_dir, &self.pack_key, entry)
             .await
@@ -325,20 +336,12 @@ impl PublishJob {
         self.log("🚀 Sincronización completada. El modpack está en línea.");
 
         if crate::runtime::is_pack_only(&self.dest_dir).await {
-            let _ = self.tx.send(ServerEvent::Ack {
-                ok: true,
-                message: Some("Publicación completada".into()),
-            });
             return Ok(());
         }
         match sync_mods_to_running_server(&self.dest_dir, &self.id, &self.tx).await {
             Ok(()) => self.log("✅ Mods del servidor actualizados (archivos viejos eliminados)."),
             Err(e) => self.log(format!("❌ Error al sincronizar mods del servidor: {e}")),
         }
-        let _ = self.tx.send(ServerEvent::Ack {
-            ok: true,
-            message: Some("Publicación y sincronización completadas".into()),
-        });
         Ok(())
     }
 }
@@ -401,7 +404,9 @@ pub(crate) async fn publish(
     tokio::spawn(async move {
         with_busy_guard(busy, id, &tx_for_guard, async move {
             if let Err(line) = job.run(image, &target).await {
-                job.log(line);
+                job.log(line.clone());
+                // También como error: desde la biblioteca no se ve el registro del pack.
+                let _ = job.tx.send(ServerEvent::Error { message: line });
             }
         })
         .await;
@@ -448,6 +453,7 @@ pub(crate) async fn unpublish(
 
         match crate::publisher::unpublish_packwiz(&target_value, &database_dir, &pack_key).await {
             Ok(()) => {
+                publication::forget(&root_clone.join(&id), &pack_key);
                 let _ = tx_clone.send(ServerEvent::PackwizLog {
                     id: id.clone(),
                     line: "🗑️ Publicación eliminada de Nginx y del VPS.".into(),

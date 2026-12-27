@@ -58,11 +58,14 @@ export async function openPackExport(id, profile) {
             const label = createEl('label', {}, [include, createEl('span', { text: path })]);
             const row = createEl('div', { className: 'pack-entry' }, [label]);
             const client = createEl('input', { attrs: { type: 'checkbox' } });
+            let url;
             if (path.startsWith('mods/')) {
+                url = createEl('input', { attrs: { type: 'url', placeholder: 'Enlace público al JAR (opcional)', 'aria-label': 'Enlace de descarga para ' + path } });
+                row.appendChild(url);
                 row.appendChild(createEl('label', {}, [client, createEl('span', { text: 'Solo cliente' })]));
             }
             list.appendChild(row);
-            return { path, include, client };
+            return { path, include, client, url };
         });
         message.textContent = paths.length ? '' : 'Se exportarán Minecraft y el cargador seleccionado.';
         save.disabled = false;
@@ -75,6 +78,7 @@ export async function openPackExport(id, profile) {
             const selected = choices.filter(c => c.include.checked);
             const selection = {
                 dependencies, name: name.value.trim(), version: field("version").value.trim(), lookup: lookup.checked, embed: embed.checked,
+                urls: Object.fromEntries(selected.filter(c => c.url?.value.trim()).map(c => [c.path, c.url.value.trim()])),
                 paths: selected.map(c => c.path), client: selected.filter(c => c.client.checked).map(c => c.path),
             };
             try {

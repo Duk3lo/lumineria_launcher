@@ -3,6 +3,9 @@
 const bus = new EventTarget();
 
 export const EVENTS = {
+    PACK_MODS: 'pack:mods',
+    AGENT_ERROR: 'agent:error',
+    OPEN_STUDIO: 'studio:open',
     OPEN_SERVER: 'server:open',
     // El agente dejó de responder a una petición (ver core/tauri.js).
     CONNECTION_LOST: 'connection:lost',
@@ -13,5 +16,7 @@ export function emit(name, detail) {
 }
 
 export function on(name, handler) {
-    bus.addEventListener(name, (e) => handler(e.detail));
+    const listener = e => handler(e.detail);
+    bus.addEventListener(name, listener);
+    return () => bus.removeEventListener(name, listener);
 }

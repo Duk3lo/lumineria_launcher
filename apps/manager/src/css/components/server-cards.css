@@ -75,6 +75,9 @@
 }
 .server-card-foot code { font-family: var(--mono); color: var(--text); }
 
+.server-card-actions { display: flex; flex-wrap: wrap; gap: 8px; cursor: default; }
+.server-card-actions [aria-pressed=true] { background: var(--accent-soft); color: var(--accent); }
+
 /* Vista previa de imágenes elegidas (portada de publicación) */
 .cover-preview {
     display: grid;

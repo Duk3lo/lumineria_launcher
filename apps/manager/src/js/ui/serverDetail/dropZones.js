@@ -8,7 +8,7 @@ import { icon } from '../../core/icons.js';
 export const ZONES = [
     { folder: 'mods', icon: 'puzzle', label: 'Mods', hint: '.jar' },
     { folder: 'config', icon: 'settings', label: 'Configuración', hint: '.json · .toml · .cfg' },
-    { folder: 'lumineria-defaults', icon: 'user', label: 'Valores iniciales', hint: 'options.txt (idioma, FOV)' },
+    { folder: 'lumineria-defaults', icon: 'user', label: 'Archivos iniciales', hint: 'Raíz de Minecraft' },
     { folder: 'resourcepacks', icon: 'palette', label: 'Resource packs', hint: '.zip' },
     { folder: 'shaderpacks', icon: 'eye', label: 'Shaders', hint: '.zip' },
 ];
@@ -25,7 +25,7 @@ export function autoFolder(fileName, fallback) {
     const ext = name.includes('.') ? name.split('.').pop() : '';
     if (name === 'options.txt') return 'lumineria-defaults';
     if (ext === 'jar') return fallback;
-    if (ext === 'zip') return 'resourcepacks';
+    if (ext === 'zip') return fallback.startsWith('lumineria-defaults/') ? fallback : 'resourcepacks';
     if (CONFIG_EXT.has(ext)) return fallback === 'mods' ? 'config' : fallback;
     return fallback;
 }

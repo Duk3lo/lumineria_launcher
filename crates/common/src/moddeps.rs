@@ -79,7 +79,10 @@ fn read_limited<R: Read + Seek>(
     (bytes.len() as u64 <= limit).then_some(bytes)
 }
 
-fn read_text<R: Read + Seek>(archive: &mut zip::ZipArchive<R>, name: &str) -> Option<String> {
+pub(crate) fn read_text<R: Read + Seek>(
+    archive: &mut zip::ZipArchive<R>,
+    name: &str,
+) -> Option<String> {
     String::from_utf8(read_limited(archive, name, MAX_DESCRIPTOR_BYTES)?).ok()
 }
 

@@ -132,17 +132,11 @@ export async function sincronizarModpack(profileId, { silent = false } = {}) {
             workDir: instanceDir
         });
 
+        await invoke('apply_pack_defaults', { instanceDir });
         await invoke('apply_shader_gpu_policy_command', {
             instanceDir,
             forceEnabled: !!getSettings().forceShaders
         });
-
-        // Idioma, FOV…: valores iniciales del pack, solo la primera vez (si el pack los trae).
-        try {
-            await invoke('apply_pack_defaults', { instanceDir });
-        } catch (e) {
-            console.warn('No se pudieron aplicar los valores iniciales del pack:', e);
-        }
 
         document.dispatchEvent(new CustomEvent('lumineria:mods-updated', { detail: { id: profileId } }));
 

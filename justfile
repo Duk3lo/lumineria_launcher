@@ -19,6 +19,8 @@ manager: sidecar
 
 # Comprobación completa: clippy estricto + tests + JS + auditoría
 check: sidecar
+    # El manager solo: en el workspace entero otros paquetes le activan features que le faltan.
+    cargo check -p client --no-default-features
     cargo clippy --workspace --all-targets --all-features -- -D warnings
     cargo nextest run --workspace || cargo test --workspace
     find apps -path '*/src/js/*.js' -exec node --check {} \;

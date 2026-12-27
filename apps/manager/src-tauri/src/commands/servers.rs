@@ -48,6 +48,7 @@ pub async fn get_publish_config_remote(state: State<'_, AppState>) -> Result<(),
 #[tauri::command]
 pub async fn set_studio_remote(
     state: State<'_, AppState>,
+    id: Option<String>,
     studio: serde_json::Value,
     logo: Option<serde_json::Value>,
     cover: Option<serde_json::Value>,
@@ -58,6 +59,7 @@ pub async fn set_studio_remote(
     send(
         &state,
         ClientRequest::SetStudio {
+            id,
             studio,
             logo,
             cover,
@@ -67,8 +69,20 @@ pub async fn set_studio_remote(
 }
 
 #[tauri::command]
-pub async fn get_studio_remote(state: State<'_, AppState>) -> Result<(), ManagerError> {
-    send(&state, ClientRequest::GetStudio).await
+pub async fn get_studio_remote(
+    state: State<'_, AppState>,
+    id: Option<String>,
+) -> Result<(), ManagerError> {
+    send(&state, ClientRequest::GetStudio { id }).await
+}
+
+#[tauri::command]
+pub async fn set_pack_featured(
+    state: State<'_, AppState>,
+    id: String,
+    featured: bool,
+) -> Result<(), ManagerError> {
+    send(&state, ClientRequest::SetPackFeatured { id, featured }).await
 }
 
 #[tauri::command]
@@ -379,6 +393,24 @@ pub async fn upload_dropped_jars(
         .await?;
     }
     Ok(())
+}
+
+#[tauri::command]
+pub async fn set_mod_website(
+    state: tauri::State<'_, AppState>,
+    id: String,
+    toml_path: String,
+    website: String,
+) -> Result<(), ManagerError> {
+    send(
+        &state,
+        ClientRequest::SetModWebsite {
+            id,
+            toml_path,
+            website,
+        },
+    )
+    .await
 }
 
 #[tauri::command]

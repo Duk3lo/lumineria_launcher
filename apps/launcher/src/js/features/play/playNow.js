@@ -12,6 +12,7 @@ import { resolveRemoteEntry, resetLoaderVersionsCache, normalizeFabricEntry } fr
 import { isRunning, subscribeInstance } from '../../core/instanceState.js';
 import { updateCardProgress } from '../../ui/ui.js';
 import { iniciarJuego, sincronizarModpack } from '../instances/launcher.js';
+import { setPackBrand } from './studio.js';
 import { showPackMods, clearPackModsCache } from './packMods.js';
 
 const CATALOG_TIMEOUT_MS = 8000;
@@ -264,6 +265,7 @@ function render(s) {
         const server = serverOf(s.pack);
         $('play-server').textContent = server ? `Servidor: ${server.address}:${server.port}` : '';
     }
+    setPackBrand(s.pack.studio);
     // En segundo plano: no bloquea el botón y no vuelve a pedir un pack ya cargado.
     showPackMods($('play-mods'), s.pack.packwiz_url);
 

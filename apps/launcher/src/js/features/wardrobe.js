@@ -1,4 +1,4 @@
-import { accountId, ensureFreshSession, getAuthSession, sessionStore } from '../core/state.js';
+import { accountId, ensureFreshSession, getAuthSession, sessionNeedsRefresh, sessionStore } from '../core/state.js';
 import { invoke } from '../core/tauri.js';
 
 const el = id => document.getElementById('ward-' + id);
@@ -10,6 +10,26 @@ function face(skin) {
     const ctx = canvas.getContext('2d');
     for (const x of [8, 40]) ctx.drawImage(skin, x, 8, 8, 8, 0, 0, 8, 8);
     return canvas;
+}
+
+// Última skin vista de cada cuenta: se muestra al abrir mientras se consulta Minecraft.
+const portraits = new Map();
+const portraitKey = id => 'lumineria.portrait.' + id;
+
+/** Cara de la cuenta si ya se conoce su skin; si no, `null`. */
+export function accountFace(id) {
+    return portraits.has(id) ? face(portraits.get(id).image) : null;
+}
+
+async function savedPortrait(id) {
+    if (portraits.has(id)) return portraits.get(id);
+    try {
+        const saved = JSON.parse(localStorage.getItem(portraitKey(id)));
+        if (!saved?.src?.startsWith('data:image/png;base64,')) return null;
+        const found = { image: await decode(saved.src), model: saved.model === 'slim' ? 'slim' : 'classic' };
+        if (!portraits.has(id)) portraits.set(id, found);
+        return portraits.get(id);
+    } catch { return null; }
 }
 
 function flat(skin, slim) {
@@ -75,6 +95,12 @@ export function initWardrobe() {
     };
     const home = document.getElementById('home-character');
     home.onclick = () => document.getElementById('wardrobe-open').click();
+    function remember(id, image, model) {
+        portraits.set(id, { image, model });
+        try { localStorage.setItem(portraitKey(id), JSON.stringify({ src: image.src, model })); }
+        catch { /* sin espacio: solo se pierde la copia para el próximo inicio */ }
+        portrait(image, model);
+    }
     function portrait(image,model) {
         document.getElementById('account-avatar').replaceChildren(face(image));
         const canvas = home.querySelector('canvas');
@@ -94,18 +120,27 @@ export function initWardrobe() {
         }
     }
     let homeRequest = 0;
-    sessionStore.subscribe(async session => {
+    async function showHome(session) {
         const n = ++homeRequest;
-        home.hidden = true;
-        if (session?.userType !== 'msa' || session.temporary || dialog.open) return;
+        const id = accountId(session);
+        if (session?.userType !== 'msa' || session.temporary) { home.hidden = true; return; }
+        const saved = await savedPortrait(id);
+        if (n !== homeRequest) return;
+        if (saved) portrait(saved.image, saved.model);
+        else home.hidden = true;
+        if (dialog.open) return;
         try {
-            const data = await invoke('minecraft_appearance',{account:accountId(session),change:{action:'read'}});
+            // Renovar la sesión avisa a sessionStore y vuelve a entrar aquí con la nueva.
+            if (sessionNeedsRefresh(session)) await ensureFreshSession();
+            if (n !== homeRequest) return;
+            const data = await invoke('minecraft_appearance',{account:id,change:{action:'read'}});
             const current = data.skins.find(s => s.state === 'ACTIVE');
             if (!current || n !== homeRequest) return;
             const image = await texture(current.url);
-            if (n === homeRequest) portrait(image,current.variant.toLowerCase());
-        } catch { home.hidden = true; }
-    });
+            if (n === homeRequest) remember(id, image, current.variant.toLowerCase());
+        } catch (error) { console.warn('No se pudo cargar la skin:', error); }
+    }
+    sessionStore.subscribe(showHome);
     const textures = new Map();
     let back = false;
     function turn(rear) {
@@ -189,7 +224,7 @@ export function initWardrobe() {
             if (!live(n)) return;
             original = [image, current?.variant === 'SLIM' ? 'slim' : 'classic'];
             preview(...original);
-            if (current) portrait(...original);
+            if (current) remember(account, ...original);
             collection();
             await cape();
             if (live(n)) status(change.action === 'read' ? 'Perfil de Minecraft · Java Edition' : 'Perfil actualizado.');
@@ -257,6 +292,7 @@ export function initWardrobe() {
     dialog.onclose = () => { generation++; viewer?.dispose(); viewer = null; };
     sessionStore.subscribe(session => { if (dialog.open && accountId(session) !== account) dialog.close(); });
     document.getElementById('wardrobe-open').onclick = document.getElementById('wardrobe-account').onclick = open;
+    if (getAuthSession()) void showHome(getAuthSession());
     el('import').onclick = () => el('file').click();
     el('file').onchange = async event => {
         const file = event.target.files[0];

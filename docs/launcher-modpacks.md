@@ -139,3 +139,50 @@ Abrí la instancia en Biblioteca, detené el servidor si está activo y elegí e
 - **Solo servidor** conserva el contenido de Packwiz y oculta la publicación de la ficha. Volvé a habilitar el modpack para gestionarla. Los cambios de tipo conservan el catálogo publicado.
 
 Al habilitar un modpack en un servidor se usa el contenido de Packwiz. Si el servidor no tenía manifiesto, se prepara un pack inicial. Revisá en Mods cuáles son de cliente, comunes o exclusivos de servidor y añadí manualmente los archivos sueltos que quieras distribuir. Los mundos y secretos del servidor quedan fuera del pack. Una carpeta Packwiz con archivos sin manifiesto requiere revisión antes de convertir.
+
+## Mods de una organización de GitHub
+
+En el Manager, abrí el modpack y buscá **Mods de tu estudio** en la pestaña de mods. La primera vez escribí la organización de GitHub, o `cuenta/repositorio` para un mod suelto, y pulsá **Añadir estudio**. Si el equipo no tiene sesión, **Iniciar sesión en GitHub** muestra un código para escribir en la web de GitHub. La sesión la guarda GitHub CLI (`gh`) y determina qué repositorios podés ver.
+
+La lista muestra los JAR de las releases publicadas y propone la última versión de cada mod. Desmarcá los que no quieras: la elección se recuerda por pack en ese equipo. El pack cambia al pulsar **Aplicar cambios al modpack**. Una actualización añade el JAR nuevo y después quita el anterior.
+
+**Incluir y actualizar automáticamente** viene activado y se puede apagar en cada modpack. Al abrir el Manager, y cada 5 minutos, revisa todos los modpacks: incluye los mods nuevos del estudio y aplica las versiones nuevas, también si se vuelve a subir un JAR con el mismo nombre y otro contenido. Un mod nuevo solo se incluye si su JAR declara el cargador del pack y no declara otra versión de Minecraft. Lo que desmarques o quites del pack no vuelve solo. Nunca publica: cuando hay algo sin publicar, la tarjeta del modpack en la **Biblioteca** muestra **Publicar cambios**.
+
+En esa misma tarjeta, **Destacar** elige el pack que se ve en «Jugar ahora» y **Marca** abre el editor del estudio para ese modpack. Un pack sin marca propia usa la general.
+
+En el launcher, los mods de una organización enlazan a la página de la organización en GitHub. Si borrás la copia pública de un mod que también está en un repositorio privado, el Manager guarda el JAR en el pack en la siguiente revisión. Publicá después para que los jugadores lo descarguen de ahí.
+
+Si a un mod privado le falta su archivo, el Manager lo repone al abrir el pack aunque esta opción esté apagada, y no se puede publicar hasta que esté completo. Si una release trae varios JAR del mismo mod, y más de uno sirve para el pack, elegí la variante a mano.
+
+Una release pública añade una referencia al JAR. Para una release privada, el Manager pide confirmación y envía una copia del JAR al agente. Los jugadores podrán descargar esa copia cuando publiques el pack. La importación privada admite hasta 30 MiB por JAR y la publicación aplica las cuotas del destino. Usá el JAR de distribución correspondiente al cargador y a la versión de Minecraft.
+
+En una instancia individual, abrí **Crear modpack**. Junto a cada mod seleccionado podés pegar la URL pública de descarga del mismo JAR en GitHub Releases, GitLab o el CDN de Modrinth. Lumineria calcula SHA-1 y SHA-512 del archivo local y escribe el enlace en el índice del paquete. Al instalar, el launcher verifica los bytes descargados. El enlace debe acabar en `.jar` y funcionar sin iniciar sesión. El importador de archivos del Manager sigue admitiendo referencias de Modrinth. Para añadir un JAR de GitHub al Manager, usá **Mods de tu estudio** o **Buscar o añadir**.
+
+### Compilar varios repositorios
+
+El flujo **Compilar mods del estudio** de GitHub Actions admite una matriz de repositorios. Instalalo en el repositorio de distribución del estudio y abrí **Actions → Compilar mods del estudio → Run workflow**. Para leer código privado, configurá allí el secreto `STUDIO_REPOS_READ` con lectura de contenido de los proyectos seleccionados. Las compilaciones se ejecutan en GitHub. Cada proyecto indica el commit completo, Java, tarea de Gradle y patrón de los JAR de distribución.
+
+Ejemplo para el campo **proyectos** con dos variantes del mismo mod. Sustituí el repositorio y ambas revisiones por valores del estudio.
+
+```json
+[
+  {"repo":"mi-mod","ref":"SHA_COMPLETO","java":"21","tarea":":fabric:build","jars":"fabric/build/libs/*.jar"},
+  {"repo":"mi-mod","ref":"SHA_COMPLETO","java":"21","tarea":":neoforge:build","jars":"neoforge/build/libs/*.jar"}
+]
+```
+
+Para un proyecto de un módulo usá `build` y `build/libs/*.jar`. Si el repositorio carece de `gradlew`, agregá el campo `gradle` con la versión del proyecto. Elegí el patrón del JAR jugable cuando Gradle produzca varias salidas. Para repetir la misma selección guardá el JSON en la variable de Actions `STUDIO_BUILD_MATRIX` y dejá vacío el campo **proyectos**. Desde **Mi estudio**, seleccioná el repositorio donde instalaste el flujo y pulsá **Compilar la matriz en este repositorio** para ejecutar esa selección. La sesión de GitHub CLI necesita permiso de escritura en Actions. Cada entrada genera un artefacto. Si indicás una **etiqueta**, el flujo además prepara una release en borrador en el repositorio de distribución. Revisá los archivos y publicá la release para que aparezca en el Manager. Los artefactos de Actions tienen la visibilidad del repositorio donde corre el flujo.
+
+### Estructura de archivos iniciales
+
+En **Subir custom → Carpeta**, elegí el destino inicial o usá **Carpeta personalizada** para subdirectorios. El launcher aplica el árbol una vez después de sincronizar el pack.
+
+| Ruta en el pack | Destino en la instancia |
+|---|---|
+| `lumineria-defaults/options.txt` | `options.txt`, mezcla las claves indicadas |
+| `lumineria-defaults/notas.txt` | `notas.txt` |
+| `lumineria-defaults/config/estudio/ajustes.toml` | `config/estudio/ajustes.toml` |
+| `lumineria-defaults/shaderpacks/luz.zip` | `shaderpacks/luz.zip` |
+| `lumineria-defaults/resourcepacks/texturas.zip` | `resourcepacks/texturas.zip` |
+
+La raíz y `config/` admiten archivos de texto y configuración. Las carpetas de shaders y recursos admiten ZIP. El launcher conserva los archivos de destino existentes, con la mezcla especial de `options.txt`. Después de la instalación inicial, el jugador puede modificar o eliminar esos archivos.

@@ -41,7 +41,15 @@ export function sessionNeedsRefresh(session = getAuthSession()) {
     return !session.expiresAt || session.expiresAt <= Math.floor(Date.now() / 1000) + 60;
 }
 
-export async function ensureFreshSession() {
+let refreshing = null;
+
+/** Renueva la sesión si venció. Las llamadas simultáneas comparten la misma renovación. */
+export function ensureFreshSession() {
+    refreshing ??= refreshSession().finally(() => { refreshing = null; });
+    return refreshing;
+}
+
+async function refreshSession() {
     if (!sessionNeedsRefresh()) return getAuthSession();
     const actual = getAuthSession();
     if (actual.temporary || !actual.refreshToken) throw new Error('Iniciá sesión de nuevo.');

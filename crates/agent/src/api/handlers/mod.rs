@@ -45,6 +45,7 @@ pub(crate) fn change_label(request: &ClientRequest) -> Option<&'static str> {
         R::AddDatapack { .. } => "añadir un datapack",
         R::ImportModpack { .. } | R::ImportLocalPack { .. } => "importar un modpack",
         R::ChangePackwizModSide { .. } => "cambiar el lado de un mod",
+        R::SetModWebsite { .. } => "cambiar la página de un mod",
         R::PublishPackwiz { .. } => "publicar el pack",
         R::UnpublishPackwiz { .. } => "retirar el pack",
         R::WriteFile { .. } => "guardar un archivo",
@@ -59,6 +60,7 @@ pub(crate) fn change_label(request: &ClientRequest) -> Option<&'static str> {
         R::SharePack { .. } | R::ManageInvite { .. } => "gestionar una invitación de modpack",
         R::SetPublishConfig { .. } => "cambiar la publicación",
         R::SetStudio { .. } => "cambiar el estudio",
+        R::SetPackFeatured { .. } => "cambiar el pack destacado",
         R::RestoreTrash { .. } => "restaurar de la papelera",
         R::EmptyTrash => "vaciar la papelera",
         R::DeleteTrashItem { .. } => "borrar de la papelera",
@@ -75,7 +77,7 @@ pub(crate) fn change_label(request: &ClientRequest) -> Option<&'static str> {
         | R::ReadFile { .. }
         | R::ListVelocityPlugins { .. }
         | R::GetPublishConfig
-        | R::GetStudio
+        | R::GetStudio { .. }
         | R::ListTrash
         | R::ListBackups { .. } => return None,
     })
@@ -296,17 +298,26 @@ pub(crate) async fn handle_request(
             );
         }
         ClientRequest::GetPublishConfig => settings::get_publish_config(state, tx).await,
+        ClientRequest::SetPackFeatured { id, featured } => {
+            studio::set_featured(state, tx, id, featured).await
+        }
         ClientRequest::SetStudio {
+            id,
             studio,
             logo,
             cover,
-        } => studio::set_studio(state, tx, studio, logo, cover).await,
-        ClientRequest::GetStudio => studio::get_studio(state, tx).await,
+        } => studio::set_studio(state, tx, id, studio, logo, cover).await,
+        ClientRequest::GetStudio { id } => studio::get_studio(state, tx, id).await,
         ClientRequest::ChangePackwizModSide {
             id,
             toml_path,
             side,
         } => packwiz::change_mod_side(state, tx, id, toml_path, side).await,
+        ClientRequest::SetModWebsite {
+            id,
+            toml_path,
+            website,
+        } => packwiz::set_mod_website(state, tx, id, toml_path, website).await,
         ClientRequest::MoveFile {
             id,
             from,
@@ -380,7 +391,10 @@ pub(crate) fn request_server_id(request: &ClientRequest) -> Option<&str> {
         | ClientRequest::ListBackups { id }
         | ClientRequest::CreateBackup { id, .. }
         | ClientRequest::RestoreBackup { id, .. }
+        | ClientRequest::SetPackFeatured { id, .. }
+        | ClientRequest::SetModWebsite { id, .. }
         | ClientRequest::DeleteBackup { id, .. } => Some(id),
+        ClientRequest::SetStudio { id, .. } | ClientRequest::GetStudio { id } => id.as_deref(),
         ClientRequest::ListServers
         | ClientRequest::StartStack
         | ClientRequest::StopStack
@@ -389,8 +403,6 @@ pub(crate) fn request_server_id(request: &ClientRequest) -> Option<&str> {
         | ClientRequest::SharePack { .. }
         | ClientRequest::ManageInvite { .. }
         | ClientRequest::GetPublishConfig
-        | ClientRequest::SetStudio { .. }
-        | ClientRequest::GetStudio
         | ClientRequest::ListTrash
         | ClientRequest::EmptyTrash
         | ClientRequest::RestoreTrash { .. }

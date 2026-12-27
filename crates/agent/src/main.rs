@@ -8,6 +8,7 @@ mod invites;
 mod jar_check;
 mod own_mods;
 mod public_server;
+mod publication;
 mod publisher;
 mod runtime;
 mod system;

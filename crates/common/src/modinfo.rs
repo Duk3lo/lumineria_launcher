@@ -48,6 +48,16 @@ pub fn source_of(toml_text: &str) -> Source {
             website: Some(format!("https://www.curseforge.com/projects/{project}")),
         };
     }
+    let page = doc
+        .get("website")
+        .and_then(|w| w.as_str())
+        .filter(|w| w.starts_with("https://"));
+    if let Some(page) = page {
+        return Source {
+            modrinth_id: None,
+            website: Some(page.to_string()),
+        };
+    }
     let website = doc
         .get("download")
         .and_then(|d| d.get("url"))
@@ -459,6 +469,16 @@ mandatory = false
         let toml = "name='x'\n[download]\nurl='https://github.com/Duk3lo/lumineria-packs/releases/download/v1/a.jar'\n";
         assert_eq!(
             source_of(toml).website.as_deref(),
+            Some("https://github.com/Duk3lo/lumineria-packs")
+        );
+        let propia = format!("website='https://github.com/Estudio'\n{toml}");
+        assert_eq!(
+            source_of(&propia).website.as_deref(),
+            Some("https://github.com/Estudio")
+        );
+        let mala = format!("website='javascript:1'\n{toml}");
+        assert_eq!(
+            source_of(&mala).website.as_deref(),
             Some("https://github.com/Duk3lo/lumineria-packs")
         );
     }

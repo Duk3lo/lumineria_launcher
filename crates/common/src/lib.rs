@@ -5,6 +5,7 @@ pub mod bridge;
 pub mod catalog;
 pub mod java;
 pub mod loaders;
+pub mod modcompat;
 pub mod moddeps;
 pub mod modinfo;
 pub mod modrinth;

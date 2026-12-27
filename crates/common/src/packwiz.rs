@@ -32,6 +32,9 @@ pub struct ModMeta {
     pub filename: String,
     #[serde(default = "default_side")]
     pub side: String,
+    /// Página que se enseña al jugador en vez de la que se deduce de la descarga.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub website: Option<String>,
     pub download: ModDownload,
 }
 

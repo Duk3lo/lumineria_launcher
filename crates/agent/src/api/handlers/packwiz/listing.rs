@@ -156,7 +156,25 @@ pub(super) async fn collect_mods_with_sides(
         handled_meta_tomls.insert(rel_path.clone());
         referenced_targets.insert(final_filename.clone());
 
+        let meta = toml::from_str::<lumineria_common::packwiz::ModMeta>(&content).ok();
+        let missing_file = match &meta {
+            Some(meta) => crate::own_mods::missing_jar(packwiz_dir, rel_path, meta).await,
+            None => false,
+        };
+        let download = meta.map(|meta| meta.download);
+        let hash = download
+            .as_ref()
+            .filter(|d| matches!(d.hash_format.as_deref(), Some("sha1" | "sha256" | "sha512")))
+            .and_then(|d| d.hash.clone());
+        let github_release = download.and_then(|d| d.url).filter(|url| {
+            url.starts_with("https://github.com/")
+                && url.contains("/releases/download/")
+                && !url.contains(['?', '#'])
+        });
         files_list.push(protocol::PackwizMod {
+            hash,
+            github_release,
+            missing_file,
             name: mod_name,
             filename: final_filename,
             toml_path: rel_path.clone(),
@@ -174,7 +192,7 @@ pub(super) async fn collect_mods_with_sides(
         if handled_meta_tomls.contains(rel_path) {
             continue;
         }
-        if referenced_targets.contains(rel_path) {
+        if referenced_targets.contains(rel_path) || crate::own_mods::is_internal(rel_path) {
             continue;
         }
 

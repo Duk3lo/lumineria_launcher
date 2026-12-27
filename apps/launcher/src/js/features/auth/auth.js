@@ -7,6 +7,7 @@ import { openExternal, listen } from '../../core/tauri.js';
 import { updateStatus } from '../../ui/ui.js';
 import { showConfirm } from '../../ui/dialogs.js';
 import { icon } from '../../core/icons.js';
+import { accountFace } from '../wardrobe.js';
 
 const loginModal = document.getElementById('login-modal');
 const loginStatus = document.getElementById('login-status');
@@ -67,7 +68,7 @@ function capitalizar(texto) {
 
 function avatarDeCuenta(session) {
     if (session.userType !== 'msa') return icon('user');
-    return icon(session.ownsMinecraft ? 'crown' : 'triangle-alert');
+    return accountFace(accountId(session)) ?? icon(session.ownsMinecraft ? 'crown' : 'triangle-alert');
 }
 
 export function renderAccountUI() {

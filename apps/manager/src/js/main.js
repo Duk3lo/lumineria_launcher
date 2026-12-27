@@ -1,3 +1,4 @@
+import { initStudioSelection } from './ui/studioSelection.js';
 import { renderPackQuota } from './ui/serverDetail/publish.js';
 import { listen, invoke } from './core/tauri.js';
 import { emit, EVENTS } from './core/events.js';
@@ -8,13 +9,14 @@ import { initServerDetail, appendPackwizLog, appendUpdateLog, renderPackwizMods,
 import { appendLine } from './features/logs.js';
 import { renderServers } from './ui/serverList.js';
 import { updateStatus } from './ui/status.js';
-import { serversStore, runtimesStore, setOperationBusy, current } from './core/appState.js';
+import { currentServerStore, serversStore, runtimesStore, setOperationBusy, current } from './core/appState.js';
 import { initLockdown } from './ui/lockdown.js';
 import { invoke_ws_action, listPackwizMods } from './features/actions.js';
 import { initConfirmModal, showConfirm } from './ui/confirmModal.js';
 import { toast, toastError } from './ui/toast.js';
 import { initTrash, renderTrash, handleTrashedEvent, handleTrashRestoredEvent } from './ui/trash.js';
 import { initPublishSettings, applyRemotePublishConfig  } from './ui/publishSettings.js';
+import { setPackActionsSupported } from './ui/packActions.js';
 import { initStudio, applyStudio, applyStudioDestination } from './ui/studio.js';
 
 function setProgress(pct, label) {
@@ -48,6 +50,8 @@ function applyRuntimes(runtimes) {
 document.addEventListener("DOMContentLoaded", async () => {
     runtimesStore.subscribe(applyRuntimes);
     serversStore.subscribe(renderServers);
+    // Al volver de un servidor cambia cuál es el «Último usado».
+    currentServerStore.subscribe(() => renderServers(serversStore.get()));
     initLockdown();
     initTabs();
     initCreator();
@@ -74,6 +78,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     initConfirmModal();
     initPublishSettings();
     initStudio();
+    initStudioSelection();
     const projectFile = document.getElementById('project-file');
     const projectCode = document.getElementById('project-code');
     let exporting = false;
@@ -150,6 +155,9 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     // El agente cerró la conexión por su cuenta: mismo camino que un fallo de petición.
     function capabilities(list = []) {
+        document.getElementById('ps-scan').dataset.supported = String(list.includes('studio_selection'));
+        document.getElementById('ps-scan').dataset.pages = String(list.includes('pack_catalog'));
+        setPackActionsSupported(list.includes('pack_catalog'));
         document.getElementById('project-mode').dataset.supported = String(list.includes('project_modes'));
         const invites = list.includes('pack_invites');
         projectFile.dataset.ready = list.includes('pack_server') ? 'yes' : '';
@@ -194,7 +202,8 @@ document.addEventListener("DOMContentLoaded", async () => {
             showRuntimeBanner(true);
             toastError(data.message, 'No hay runtime de contenedores');
         } else if (data.type === "servers") {
-            serversStore.set(data.servers);
+            // El agente los envía cada pocos segundos: sin cambios no se repinta nada.
+            if (JSON.stringify(data.servers) !== JSON.stringify(serversStore.get())) serversStore.set(data.servers);
         } else if (data.type === "install_progress") {
             updateStatus(`[${data.percentage}%] ${data.step}`, "#fab387");
             setProgress(data.percentage, data.step);
@@ -217,6 +226,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             invoke_ws_action({ type: "list_servers" });
             if (current.id) listPackwizMods(current.id);
         } else if (data.type === "error") {
+            emit(EVENTS.AGENT_ERROR, data.message);
             if (exporting) finishProject();
             if (pendingInvite) finishInvite();
             setOperationBusy(false);
@@ -234,6 +244,7 @@ document.addEventListener("DOMContentLoaded", async () => {
                 appendUpdateLog(data.line);
             }
         } else if (data.type === "packwiz_mods_list") {
+            emit(EVENTS.PACK_MODS, data);
             if (data.id === current.id) {
                 renderPackwizMods(data.mods);
                 renderPackQuota(data.id, data.quota);

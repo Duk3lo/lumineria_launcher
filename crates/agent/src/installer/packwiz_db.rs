@@ -24,6 +24,56 @@ pub struct ModpackEntry {
     /// Servidor al que entra el launcher con este pack.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub server: Option<PackServer>,
+    /// Marca propia del pack; sin ella el launcher usa la del estudio.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub studio: Option<lumineria_common::studio::Studio>,
+}
+
+pub type Catalog = HashMap<String, ModpackEntry>;
+
+/// Catálogo local, vacío si falta o no se puede leer. Solo para mostrar el estado.
+pub fn read_catalog(database_dir: &Path) -> Catalog {
+    std::fs::read_to_string(database_dir.join("modpacks.json"))
+        .ok()
+        .and_then(|data| serde_json::from_str(&data).ok())
+        .unwrap_or_default()
+}
+
+/// Cambia una entrada ya publicada. Devuelve el catálogo anterior, para poder
+/// deshacer con [`restore_catalog`], o `None` si `key` no está publicado.
+pub async fn edit_catalog(
+    database_dir: &Path,
+    key: &str,
+    edit: impl FnOnce(&mut Catalog),
+) -> Result<Option<String>> {
+    let path = database_dir.join("modpacks.json");
+    if !path.try_exists()? {
+        return Ok(None);
+    }
+    let previous = fs::read_to_string(&path).await?;
+    let mut map: Catalog =
+        serde_json::from_str(&previous).context("Catálogo incompatible o dañado")?;
+    if !map.contains_key(key) {
+        return Ok(None);
+    }
+    edit(&mut map);
+    save_catalog(&path, &serde_json::to_string_pretty(&map)?).await?;
+    Ok(Some(previous))
+}
+
+pub async fn restore_catalog(database_dir: &Path, previous: &str) -> Result<()> {
+    save_catalog(&database_dir.join("modpacks.json"), previous).await
+}
+
+/// Destaca `key` (solo puede haber uno) o le quita el destacado.
+pub fn set_featured(map: &mut Catalog, key: &str, featured: bool) {
+    for (name, entry) in map.iter_mut() {
+        if name == key {
+            entry.featured = featured;
+        } else if featured {
+            entry.featured = false;
+        }
+    }
 }
 
 /// Solo los loaders que el launcher puede instalar en el cliente van a

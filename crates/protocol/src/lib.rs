@@ -56,6 +56,17 @@ pub struct ServerInfo {
     /// `server-icon.png` actual en base64 (PNG de 64x64), para las tarjetas.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
+    /// Entrada del pack en el catálogo; `None` si no está publicado.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub publication: Option<PackPublication>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PackPublication {
+    pub key: String,
+    pub featured: bool,
+    /// El pack cambió desde la última publicación.
+    pub pending: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -308,14 +319,25 @@ pub enum ClientRequest {
         revoke: bool,
     },
 
+    /// Destaca un pack ya publicado en "Jugar ahora", o deja de destacarlo.
+    SetPackFeatured {
+        id: String,
+        featured: bool,
+    },
     /// Guarda la marca del estudio y la publica. Sin `logo` o `cover` se conserva el anterior.
+    /// Con `id`, es la marca de ese pack; un nombre vacío la quita y vuelve a la general.
     SetStudio {
+        #[serde(default)]
+        id: Option<String>,
         studio: lumineria_common::studio::Studio,
         logo: Option<PackwizImage>,
         #[serde(default)]
         cover: Option<PackwizImage>,
     },
-    GetStudio,
+    GetStudio {
+        #[serde(default)]
+        id: Option<String>,
+    },
 
     ChangeProjectMode {
         id: String,
@@ -385,6 +407,12 @@ pub enum ClientRequest {
         id: String,
         toml_path: String,
         side: String,
+    },
+    /// Página que se enseña al jugador para un mod del estudio (cuenta de GitHub).
+    SetModWebsite {
+        id: String,
+        toml_path: String,
+        website: String,
     },
     AutoUpdateServer {
         id: String,
@@ -478,6 +506,11 @@ pub enum ServerEvent {
         message: String,
     },
     Studio {
+        #[serde(default)]
+        id: Option<String>,
+        /// El pack no tiene marca propia: `studio` es la general.
+        #[serde(default)]
+        inherited: bool,
         studio: Option<Box<lumineria_common::studio::Studio>>,
     },
     ProjectFile {
@@ -542,6 +575,14 @@ pub enum ServerEvent {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct PackwizMod {
+    /// Hash del JAR (sha1, sha256 o sha512) y enlace de GitHub, para reconocer una release del estudio.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hash: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub github_release: Option<String>,
+    /// Mod propio cuyo JAR ya no está en el pack: hay que volver a subirlo.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub missing_file: bool,
     pub name: String,
     pub filename: String,
     pub toml_path: String,
@@ -793,6 +834,7 @@ mod tests {
                     source_pack: None,
                     pack_revision: None,
                     icon: None,
+                    publication: None,
                 }],
             },
             ServerEvent::VelocityPluginsList {

@@ -19,6 +19,7 @@ pub async fn discover(root: &Path) -> Result<Vec<ServerInfo>> {
 /// Servidores de la carpeta raíz, sin consultar su estado.
 fn scan(root: &Path) -> Result<Vec<ServerInfo>> {
     let mut out = Vec::new();
+    let catalog = crate::installer::packwiz_db::read_catalog(&root.join("lumineria_database"));
 
     for entry in
         std::fs::read_dir(root).with_context(|| format!("no pude leer {}", root.display()))?
@@ -43,7 +44,9 @@ fn scan(root: &Path) -> Result<Vec<ServerInfo>> {
         let container_id = sanitize_container_name(&folder_name);
 
         let pack_only = env.get("RUNTIME") == Some("pack_only");
+        let publication = crate::publication::describe(&path, &container_id, &catalog);
         out.push(ServerInfo {
+            publication,
             has_pack: pack_only
                 || (crate::installer::packwiz_db::is_client_loader(
                     env.get("SERVER_TYPE").unwrap_or_default(),

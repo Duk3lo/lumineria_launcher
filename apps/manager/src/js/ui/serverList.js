@@ -2,6 +2,7 @@ import { matchesFilter, projectMode, modeLabels } from '../features/projectMode.
 import { h } from '../utils/dom.js';
 import { STATE } from '../core/state.js';
 import { EVENTS, emit } from '../core/events.js';
+import { packActions } from './packActions.js';
 
 const PLACEHOLDER_COLORS = ['#6366f1', '#0ea5e9', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6', '#14b8a6'];
 
@@ -84,6 +85,7 @@ export function renderServers(servers) {
                     h('span', {}, server.pack_only ? (server.saved_server ? 'Solo modpack · servidor guardado' : 'Sin servidor de juego') : server.source_pack ? `${server.source_pack} · ${server.pack_revision?.slice(0,8) || ''} · Puerto` : 'Puerto'),
                     !server.pack_only && h('code', {}, String(server.port ?? '')),
                 ),
+                packActions(server),
             ),
         );
 

@@ -611,6 +611,30 @@ async fn add_jar_to_pack(
 
     let _guard = JAR_LOCK.lock().await;
     if let Some(meta) = jar_links::find_duplicate(target.pack_dir, bytes).await {
+        if jar_links::release_is_gone(&meta).await {
+            let folder = meta_folder_for(target.pack_dir, target.target_dir);
+            let folder = if folder == "." { "" } else { &folder };
+            log(format!(
+                "🔁 El enlace de '{filename}' ya no existe: se guarda en tu servidor."
+            ));
+            if let Err(e) = own_mods::adopt_meta(&meta, target.pack_dir, folder, filename).await {
+                let _ = tx.send(ServerEvent::Error {
+                    message: format!("No pude reemplazar el enlace de '{filename}': {e:#}"),
+                });
+                return;
+            }
+            upload_own_jar(
+                target.pack_dir,
+                target.target_dir,
+                target.id,
+                filename,
+                bytes,
+                domain,
+                tx,
+            )
+            .await;
+            return;
+        }
         let shown = meta.strip_prefix(target.pack_dir).unwrap_or(&meta);
         log(format!(
             "⏭️ '{filename}' ya está en el pack ({}); no se añade otra vez.",

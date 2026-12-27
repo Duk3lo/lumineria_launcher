@@ -20,6 +20,25 @@ pub const OWN_JARS_DIR: &str = "_jars";
 const PACKWIZ_IGNORE: &str = ".packwizignore";
 const IGNORE_LINE: &str = "_jars/";
 
+/// Archivos que usa el agente para servir los jars propios. El mod se ve por su `.pw.toml`.
+pub fn is_internal(rel_path: &str) -> bool {
+    rel_path == PACKWIZ_IGNORE || rel_path.starts_with(IGNORE_LINE)
+}
+
+/// El `.pw.toml` (`meta_rel`, relativo al pack) apunta a un jar propio que ya no está en `_jars`.
+pub async fn missing_jar(pack_dir: &Path, meta_rel: &str, meta: &ModMeta) -> bool {
+    let own = |url: &String| url.contains(&format!("/{IGNORE_LINE}"));
+    if !meta.download.url.as_ref().is_some_and(own) {
+        return false;
+    }
+    let folder = Path::new(meta_rel).parent().unwrap_or(Path::new(""));
+    let jar = pack_dir
+        .join(OWN_JARS_DIR)
+        .join(folder)
+        .join(&meta.filename);
+    !fs::try_exists(jar).await.unwrap_or(false)
+}
+
 /// Caracteres que se escapan en cada segmento de la URL.
 const SEGMENT: &AsciiSet = &CONTROLS
     .add(b' ')
@@ -59,6 +78,20 @@ pub fn jar_url(pack_base_url: &str, folder: &str, filename: &str) -> String {
     url
 }
 
+/// Un mod enlazado pasa a ser propio: su ficha toma el nombre que tendrá la del
+/// JAR para conservar lado y página. La URL la cambia [`store_own_jar`].
+pub async fn adopt_meta(meta: &Path, pack_dir: &Path, folder: &str, filename: &str) -> Result<()> {
+    let dest = meta_path(pack_dir, folder, filename);
+    if meta != dest {
+        anyhow::ensure!(
+            !fs::try_exists(&dest).await?,
+            "ya hay otro mod llamado {filename}"
+        );
+        fs::rename(meta, &dest).await?;
+    }
+    Ok(())
+}
+
 fn meta_path(pack_dir: &Path, folder: &str, filename: &str) -> PathBuf {
     let stem = Path::new(filename)
         .file_stem()
@@ -84,6 +117,7 @@ pub fn build_meta(
         name,
         filename: filename.to_string(),
         side: side.to_string(),
+        website: None,
         download: ModDownload {
             url: Some(jar_url(pack_base_url, folder, filename)),
             hash_format: Some("sha256".to_string()),
@@ -148,11 +182,13 @@ pub async fn store_own_jar(
         .with_context(|| format!("no pude guardar {filename}"))?;
 
     let meta_file = meta_path(pack_dir, folder, filename);
-    let side = read_meta(&meta_file)
+    let (side, website) = read_meta(&meta_file)
         .await
-        .map(|m| m.side)
-        .unwrap_or_else(|| "both".to_string());
-    let meta = build_meta(bytes, folder, filename, pack_base_url, &side);
+        .map_or_else(|| ("both".to_string(), None), |m| (m.side, m.website));
+    let meta = ModMeta {
+        website,
+        ..build_meta(bytes, folder, filename, pack_base_url, &side)
+    };
     write_meta(&meta_file, &meta).await?;
     Ok(meta_file)
 }
@@ -162,6 +198,18 @@ pub async fn store_own_jar(
 /// `packwiz remove`) se eliminan. Devuelve cuántos metaarchivos se
 /// actualizaron. Hay que ejecutar `packwiz refresh` después.
 pub async fn refresh_own_jars(pack_dir: &Path, pack_base_url: &str) -> Result<usize> {
+    for rel in list_files(pack_dir).await? {
+        if !rel.ends_with(".pw.toml") {
+            continue;
+        }
+        if let Some(meta) = read_meta(&pack_dir.join(&rel)).await {
+            anyhow::ensure!(
+                !missing_jar(pack_dir, &rel, &meta).await,
+                "falta el archivo {}. Volvé a incluirlo desde «Mods de tu estudio» o subilo de nuevo",
+                meta.filename
+            );
+        }
+    }
     let jars_root = pack_dir.join(OWN_JARS_DIR);
     if !fs::try_exists(&jars_root).await? {
         return Ok(0);
@@ -185,6 +233,7 @@ pub async fn refresh_own_jars(pack_dir: &Path, pack_base_url: &str) -> Result<us
             .with_context(|| format!("no pude leer {rel}"))?;
         let meta = ModMeta {
             name: existing.name,
+            website: existing.website,
             ..build_meta(&bytes, &folder, &filename, pack_base_url, &existing.side)
         };
         write_meta(&meta_file, &meta).await?;
@@ -203,6 +252,11 @@ pub async fn stage_for_server(pack_dir: &Path, server_dir: &Path) -> Result<()> 
         return Ok(());
     }
     for rel in list_files(&jars_root).await? {
+        // Mod quitado del pack: su jar se borra al publicar y no debe volver al servidor.
+        let (folder, filename) = rel.rsplit_once('/').unwrap_or(("", &rel));
+        if !fs::try_exists(meta_path(pack_dir, folder, filename)).await? {
+            continue;
+        }
         let dest = server_dir.join(&rel);
         if let Some(parent) = dest.parent() {
             fs::create_dir_all(parent).await?;
