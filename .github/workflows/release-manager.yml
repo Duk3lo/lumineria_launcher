@@ -1,0 +1,182 @@
+name: "Release Lumineria Manager"
+
+# Va aparte del launcher: su actualizador lee la release «latest» del repositorio,
+# así que las del manager son siempre prerelease.
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'manager-v*'
+
+concurrency: release-manager
+
+jobs:
+  build-tauri:
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      # De uno en uno: todos completan el mismo latest.json.
+      max-parallel: 1
+      matrix:
+        include:
+          - platform: 'ubuntu-22.04'
+            args: ''
+          - platform: 'windows-latest'
+            args: ''
+          # Publicar Linux y Windows antes de esperar capacidad en los runners de macOS.
+          - platform: 'macos-latest'
+            args: '--target x86_64-apple-darwin'
+          - platform: 'macos-latest'
+            args: '--target aarch64-apple-darwin'
+
+    runs-on: ${{ matrix.platform }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install dependencies (ubuntu only)
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libxdo-dev \
+            libssl-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      # Caché de dependencias y de ~/.cargo/bin (donde queda tauri-cli): las siguientes releases no recompilan todo.
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.platform }}-${{ matrix.args }}
+
+      - name: Install Tauri CLI
+        shell: bash
+        run: command -v cargo-tauri >/dev/null 2>&1 || cargo install tauri-cli --locked
+
+      - name: Build and Release Tauri app
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          projectPath: apps/manager
+          tagName: manager-v__VERSION__
+          releaseName: 'Lumineria Manager v__VERSION__'
+          releaseBody: 'Descargas recomendadas: https://github.com/${{ github.repository }}/releases/tag/manager'
+          releaseDraft: false
+          prerelease: true
+          updaterJsonPreferNsis: true
+          args: ${{ matrix.args }}
+
+      # Como en el equipo de un usuario: instala, abre el manager con el agente local y
+      # vigila que no aparezca ninguna consola (también mientras se instala packwiz).
+      - name: Probar el instalador en Windows
+        if: matrix.platform == 'windows-latest'
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type @'
+          using System; using System.Collections.Generic; using System.Runtime.InteropServices; using System.Text;
+          public static class Ventanas {
+            delegate bool Cb(IntPtr h, IntPtr l);
+            [DllImport("user32.dll")] static extern bool EnumWindows(Cb c, IntPtr l);
+            [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+            public static string[] Visibles() {
+              var r = new List<string>();
+              EnumWindows((h, l) => {
+                if (IsWindowVisible(h)) {
+                  var c = new StringBuilder(256); var t = new StringBuilder(256);
+                  GetClassName(h, c, 256); GetWindowText(h, t, 256);
+                  r.Add(h + "|" + c + "|" + t);
+                }
+                return true;
+              }, IntPtr.Zero);
+              return r.ToArray();
+            }
+          }
+          '@
+          function Consolas { [Ventanas]::Visibles() | Where-Object { $_ -match '\|(ConsoleWindowClass|CASCADIA_HOSTING_WINDOW_CLASS)\|' } }
+
+          # El detector tiene que ver una consola de verdad: si no, la prueba no vale.
+          $antes = @(Consolas)
+          $control = Start-Process cmd -ArgumentList '/k title control' -PassThru
+          Start-Sleep 4
+          if (-not (Consolas | Where-Object { $_ -notin $antes })) { throw 'El detector no ve las consolas' }
+          Stop-Process -Id $control.Id -Force
+          Start-Sleep 2
+          $antes = @(Consolas)
+
+          $instalador = Get-ChildItem target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+          Start-Process $instalador.FullName -ArgumentList '/S' -Wait
+          $dir = Join-Path $env:LOCALAPPDATA 'Lumineria Manager'
+          Get-ChildItem $dir | Format-Table Name, Length
+
+          $raiz = Join-Path $env:RUNNER_TEMP 'servidores con espacio'
+          $config = Join-Path $env:APPDATA 'com.lumineria.client'
+          New-Item -ItemType Directory -Force $raiz, $config | Out-Null
+          @{ mode = 'local'; folder = $raiz; url = $null } | ConvertTo-Json | Set-Content (Join-Path $config 'last_connection.json')
+
+          Start-Process (Join-Path $dir 'lumineria-manager.exe')
+          $vistas = @(); $ventana = $false; $agente = $false; $packwiz = $false
+          $fin = (Get-Date).AddMinutes(5)
+          while ((Get-Date) -lt $fin -and -not ($ventana -and $agente -and $packwiz)) {
+            $vistas += Consolas | Where-Object { $_ -notin $antes }
+            $ventana = $ventana -or [bool]([Ventanas]::Visibles() -match '\|Lumineria Manager$')
+            $agente = $agente -or [bool](Get-NetTCPConnection -LocalPort 8756 -State Listen -ErrorAction SilentlyContinue)
+            $packwiz = Test-Path (Join-Path $raiz '.tools/bin/packwiz.exe')
+            Start-Sleep -Milliseconds 200
+          }
+          "Ventana: $ventana · Agente: $agente · packwiz: $packwiz"
+          if ($vistas) { throw "Aparecieron consolas: $($vistas | Select-Object -Unique)" }
+          if (-not ($ventana -and $agente -and $packwiz)) { [Ventanas]::Visibles(); throw 'El manager no quedó listo' }
+
+          Get-Process lumineria-manager | ForEach-Object { $_.CloseMainWindow() } | Out-Null
+          Start-Sleep 5
+          if (Get-Process lumineria-agent -ErrorAction SilentlyContinue) { throw 'El agente siguió en marcha al cerrar' }
+
+      # Release fija «manager»: enlaces de descarga que no cambian y el latest.json que lee
+      # el actualizador. Cada sistema la completa al terminar, sin esperar a los demás.
+      - name: Actualizar las descargas permanentes
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag="manager-v$(jq -r .version apps/manager/src-tauri/tauri.conf.json | tr -d '\r')"
+          mkdir nuevo fijo
+          gh release download "$tag" --dir nuevo --pattern latest.json \
+            --pattern '*-setup.exe' --pattern '*.AppImage' --pattern '*.dmg'
+          mv nuevo/latest.json fijo/
+          for par in '*-setup.exe=Windows.exe' '*.AppImage=Linux.AppImage' \
+                     '*_aarch64.dmg=Mac-Apple.dmg' '*_x64.dmg=Mac-Intel.dmg'; do
+            find nuevo -name "${par%%=*}" -exec mv {} "fijo/Lumineria-Manager-${par#*=}" \;
+          done
+          cat > notas.md <<'FIN'
+          ## ¿Qué archivo descargo?
+          - **Windows:** `Lumineria-Manager-Windows.exe`
+          - **Mac:** `Lumineria-Manager-Mac-Apple.dmg` (chip Apple) o `Lumineria-Manager-Mac-Intel.dmg`
+          - **Linux:** `Lumineria-Manager-Linux.AppImage`
+
+          Instalalo, abrilo y pulsá **Conectar con GitHub**. Después se actualiza solo.
+          FIN
+          gh release view manager >/dev/null 2>&1 ||
+            gh release create manager --prerelease --title 'Lumineria Manager' --notes-file notas.md
+          gh release upload manager fijo/* --clobber

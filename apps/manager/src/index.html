@@ -86,10 +86,14 @@
                     </div>
 
                     <div id="local-setup" class="conn-panel">
+                        <p id="quick-status" class="conn-label" role="status"></p>
+                        <div class="conn-actions">
+                            <button type="button" id="quick-start" class="primary-btn conn-btn conn-btn-primary conn-btn-main" disabled>Conectar con GitHub</button>
+                        </div>
                         <p class="conn-label">Tus servidores se guardan en:</p>
                         <p id="folder-path" class="conn-path" tabindex="0">Preparando carpeta…</p>
                         <div class="conn-actions">
-                            <button id="btn-start-local" class="primary-btn conn-btn conn-btn-primary conn-btn-main" disabled><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-play"></use></svg>Iniciar y Conectar</button>
+                            <button id="btn-start-local" class="secondary-btn conn-btn conn-btn-secondary" disabled><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-play"></use></svg>Entrar sin GitHub</button>
                             <button id="btn-pick-folder" title="Usar otra carpeta para tus servidores" class="secondary-btn conn-btn conn-btn-secondary"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-folder-open"></use></svg>Cambiar carpeta</button>
                             <button id="btn-default-folder" title="Volver a la carpeta Lumineria/servidores" class="secondary-btn conn-btn conn-btn-secondary"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-rotate-ccw"></use></svg>Carpeta por defecto</button>
                         </div>
@@ -133,6 +137,21 @@
                     <p>Configuración global: dónde se publican los modpacks y la web de descarga. Se aplica a todos los servidores.</p>
                 </div>
                 <div class="publish-page">
+                    <section class="card stack" id="gh-card" aria-labelledby="gh-title">
+                        <h3 class="card-title" id="gh-title">Tu cuenta de GitHub</h3>
+                        <p id="gh-status" class="card-desc" role="status"></p>
+                        <div id="gh-repo-row" class="row hidden">
+                            <select id="gh-repo" aria-label="Repositorio donde publicar"></select>
+                            <button type="button" id="gh-use" class="primary-btn">Publicar aquí</button>
+                        </div>
+                        <div class="row">
+                            <button type="button" id="gh-connect" class="primary-btn">Conectar con GitHub</button>
+                            <button type="button" id="gh-allow" class="secondary-btn hidden">Dar permiso a mi organización</button>
+                            <button type="button" id="gh-check" class="secondary-btn hidden">Volver a comprobar</button>
+                            <button type="button" id="gh-logout" class="secondary-btn hidden">Desconectar</button>
+                        </div>
+                    </section>
+
                     <section class="card" aria-labelledby="ps-destination-title">
                         <h3 class="card-title" id="ps-destination-title">Destino</h3>
                         <div class="segmented" role="radiogroup" aria-labelledby="ps-destination-title">
@@ -149,14 +168,15 @@
                             <label for="ps-github-repo">Repositorio (usuario/repositorio)</label>
                             <input type="text" id="ps-github-repo" placeholder="usuario/repositorio" autocomplete="off" spellcheck="false" />
                         </div>
-                        <div id="ps-github-token-row" class="field">
+                        <details id="ps-github-token-row" class="field">
+                            <summary>Publicar con un token</summary>
                             <label for="ps-github-token">Token de GitHub (se guarda en el agente; no se muestra tras guardarlo)</label>
                             <input type="password" id="ps-github-token" autocomplete="off" placeholder="Pega un token nuevo (fine-grained, permiso Contents: Read and write)" />
                             <div class="row">
                                 <span id="ps-github-token-status" class="muted">No hay token guardado</span>
                                 <button id="btn-ps-github-token-clear" type="button" class="secondary-btn btn-sm hidden">Olvidar token</button>
                             </div>
-                        </div>
+                        </details>
                         <small class="muted">Si la URL pública está vacía o ya es la de GitHub, se rellena sola con https://usuario.github.io/repositorio.</small>
                     </section>
 
@@ -267,6 +287,7 @@
                         <button id="library-packs" class="secondary-btn" aria-pressed="false">Modpacks</button>
                         <button id="library-servers" class="secondary-btn" aria-pressed="false">Servidores</button>
                         <button id="btn-refresh-list" class="secondary-btn"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-refresh-cw"></use></svg>Actualizar lista</button>
+                        <button id="btn-sync-published" class="secondary-btn hidden" title="Trae los packs publicados y los cambios de otras personas"><svg class="icon" aria-hidden="true" focusable="false"><use href="assets/icons.svg#i-refresh-cw"></use></svg>Traer lo publicado</button>
                     </div>
                     <small id="library-studio" class="muted" role="status"></small>
                     <div id="server-grid" class="profiles-grid"></div>

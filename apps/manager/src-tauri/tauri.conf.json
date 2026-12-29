@@ -1,7 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "client",
-  "version": "0.1.0",
+  "productName": "Lumineria Manager",
+  "version": "0.2.0",
+  "mainBinaryName": "lumineria-manager",
   "identifier": "com.lumineria.client",
   "build": {
     "beforeDevCommand": "cargo build -p agent && cp ../../target/debug/lumineria-agent src-tauri/lumineria-agent-x86_64-unknown-linux-gnu",
@@ -13,8 +14,8 @@
     "windows": [
       {
         "title": "Lumineria Manager",
-        "width": 800,
-        "height": 600
+        "width": 1050,
+        "height": 760
       }
     ],
     "security": {
@@ -22,6 +23,7 @@
     }
   },
   "bundle": {
+    "createUpdaterArtifacts": true,
     "active": true,
     "targets": "all",
     "icon": [
@@ -34,5 +36,13 @@
     "externalBin": [
       "lumineria-agent"
     ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDM2NDk1RDQyRjQ4Qjk5RUYKUldUdm1ZdjBRbDFKTm05VjVtOE50M3lvaTRiTzI1OWx3Szg5dHlKSVRpemsrR2JzZE80RmRjUzAK",
+      "endpoints": [
+        "https://github.com/Duk3lo/lumineria_launcher/releases/download/manager/latest.json"
+      ]
+    }
   }
 }

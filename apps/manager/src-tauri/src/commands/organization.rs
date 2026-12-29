@@ -1,7 +1,9 @@
-//! El Manager usa la sesión local de gh para consultar repositorios del estudio.
-use std::process::Stdio;
-use tokio::io::AsyncReadExt;
-use tokio::process::Command;
+//! Cuenta de GitHub del Manager y repositorios del estudio.
+use crate::core::github;
+use serde_json::{json, Value};
+
+const LOGIN_CODE: &str = "studio-login-code";
+const MAX_JAR_BYTES: usize = 30 * 1024 * 1024;
 
 fn component(value: &str) -> bool {
     (1..=100).contains(&value.len())
@@ -11,145 +13,108 @@ fn component(value: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c))
 }
 
-async fn github(args: &[&str], limit: u64) -> Result<Vec<u8>, String> {
-    let mut child = Command::new("gh")
-        .args(args)
-        .env("GH_HOST", "github.com")
-        .env("GH_PROMPT_DISABLED", "1")
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .stdout(Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
-        .map_err(|_| "Instalá GitHub CLI (gh) e iniciá sesión en el equipo del Manager.")?;
-    let mut data = Vec::new();
-    child
-        .stdout
-        .take()
-        .ok_or("Falta la salida de gh.")?
-        .take(limit + 1)
-        .read_to_end(&mut data)
-        .await
-        .map_err(|e| e.to_string())?;
-    if data.len() as u64 > limit {
-        return Err("La respuesta supera el límite de tamaño.".into());
-    }
-    if !child.wait().await.map_err(|e| e.to_string())?.success() {
-        return Err("GitHub no pudo completar la consulta. Revisá tu sesión, permisos y si existe una release publicada.".into());
-    }
-    Ok(data)
+/// Indica si hay una sesión de GitHub para consultar los mods del estudio.
+#[tauri::command]
+pub async fn studio_session() -> Result<bool, String> {
+    Ok(github::account().await?.is_some())
 }
 
-async fn list(endpoint: &str, filter: &str) -> Result<Vec<serde_json::Value>, String> {
-    let data = github(
-        &["api", "--paginate", endpoint, "--jq", filter],
-        4 * 1024 * 1024,
-    )
-    .await?;
-    serde_json::Deserializer::from_slice(&data)
-        .into_iter()
-        .collect::<Result<Vec<_>, _>>()
+/// Sesión de GitHub del Manager.
+#[derive(serde::Serialize)]
+pub struct Account {
+    login: Option<String>,
+    install_url: String,
+}
+
+#[tauri::command]
+pub async fn github_account() -> Result<Account, String> {
+    Ok(Account {
+        login: github::account().await?,
+        install_url: github::install_url(),
+    })
+}
+
+#[tauri::command]
+pub async fn github_logout() {
+    github::logout().await;
+}
+
+#[tauri::command]
+pub async fn github_repositories() -> Result<Vec<github::Writable>, String> {
+    github::writable_repositories().await
+}
+
+/// Envía al agente el acceso vigente. El frontend solo lo pide para agentes que ya lo usan.
+#[tauri::command]
+pub async fn github_renew(
+    state: tauri::State<'_, crate::core::state::AppState>,
+) -> Result<(), String> {
+    let token = github::session_token().await?;
+    super::servers::send(&state, protocol::ClientRequest::RenewGithubToken { token })
+        .await
         .map_err(|e| e.to_string())
 }
 
-/// Indica si GitHub CLI tiene una sesión válida en este equipo.
-#[tauri::command]
-pub async fn studio_session() -> Result<bool, String> {
-    let status = Command::new("gh")
-        .args(["auth", "status", "--hostname", "github.com"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .kill_on_drop(true)
-        .status()
-        .await
-        .map_err(|_| "Instalá GitHub CLI (gh) en el equipo del Manager.")?;
-    Ok(status.success())
-}
-
-/// Código de un solo uso que `gh` escribe para el acceso por navegador.
-fn device_code(line: &str) -> Option<&str> {
-    line.split(|c: char| !c.is_ascii_alphanumeric() && c != '-')
-        .find(|word| {
-            word.len() == 9
-                && word.bytes().enumerate().all(|(i, c)| {
-                    if i == 4 {
-                        c == b'-'
-                    } else {
-                        c.is_ascii_uppercase() || c.is_ascii_digit()
-                    }
-                })
-        })
-}
-
-/// Inicia sesión con GitHub CLI. La clave se escribe solo en la web de GitHub y `gh` guarda la sesión.
+/// Inicia sesión en GitHub. La clave se escribe solo en su web.
 #[tauri::command]
 pub async fn studio_login(app: tauri::AppHandle) -> Result<(), String> {
     use tauri::Emitter;
-    use tokio::io::AsyncBufReadExt;
-    let mut child = Command::new("gh")
-        .args(["auth", "login", "--hostname", "github.com"])
-        .args(["--git-protocol", "https", "--skip-ssh-key", "--web"])
-        .env("GH_PROMPT_DISABLED", "1")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
-        .map_err(|_| "Instalá GitHub CLI (gh) en el equipo del Manager.")?;
-    let stderr = child.stderr.take().ok_or("Falta la salida de gh.")?;
-    let login = async {
-        let mut lines = tokio::io::BufReader::new(stderr).lines();
-        while let Some(line) = lines.next_line().await.map_err(|e| e.to_string())? {
-            if let Some(code) = device_code(&line) {
-                app.emit("studio-login-code", code)
-                    .map_err(|e| e.to_string())?;
-            }
+    github::login(|code| {
+        if let Err(e) = app.emit(LOGIN_CODE, code) {
+            eprintln!("[GitHub] no pude mostrar el código: {e}");
         }
-        child.wait().await.map_err(|e| e.to_string())
-    };
-    let status = tokio::time::timeout(std::time::Duration::from_secs(15 * 60), login)
-        .await
-        .map_err(|_| "El código de GitHub venció. Volvé a intentarlo.")??;
-    if !status.success() {
-        return Err("GitHub no completó el inicio de sesión. Volvé a intentarlo.".into());
-    }
-    Ok(())
+    })
+    .await
+}
+
+fn repository(repo: &Value) -> Value {
+    json!({"name": repo["name"], "private": repo["private"]})
+}
+
+/// Los JAR de una release publicada.
+fn jars(release: &Value) -> Vec<Value> {
+    let assets = release["assets"].as_array().map_or(&[][..], Vec::as_slice);
+    assets
+        .iter()
+        .filter(|_| release["draft"] == false)
+        .filter(|a| a["name"].as_str().is_some_and(|n| n.ends_with(".jar")))
+        .map(|a| {
+            json!({"id": a["id"], "name": a["name"], "digest": a["digest"],
+                "updated": a["updated_at"], "url": a["browser_download_url"],
+                "tag": release["tag_name"]})
+        })
+        .collect()
 }
 
 #[tauri::command]
-pub async fn studio_repositories(org: String) -> Result<Vec<serde_json::Value>, String> {
+pub async fn studio_repositories(org: String) -> Result<Vec<Value>, String> {
     // `cuenta/repositorio` consulta solo ese repositorio.
     if let Some((owner, repo)) = org.split_once('/') {
         if !component(owner) || !component(repo) {
             return Err("Repositorio inválido.".into());
         }
-        let endpoint = format!("repos/{owner}/{repo}");
-        return list(&endpoint, "{name, private} | @json").await;
+        let found = github::get(&format!("repos/{owner}/{repo}")).await?;
+        return Ok(vec![repository(&found)]);
     }
     if !component(&org) {
         return Err("Organización inválida.".into());
     }
-    let endpoint = format!("orgs/{org}/repos?per_page=100");
-    list(&endpoint, ".[] | {name, private} | @json").await
+    let found = github::list(&format!("orgs/{org}/repos")).await?;
+    Ok(found.iter().map(repository).collect())
 }
 
 #[tauri::command]
-pub async fn studio_assets(org: String, repo: String) -> Result<Vec<serde_json::Value>, String> {
+pub async fn studio_assets(org: String, repo: String) -> Result<Vec<Value>, String> {
     if !component(&org) || !component(&repo) {
         return Err("Repositorio inválido.".into());
     }
-    let endpoint = format!("repos/{org}/{repo}/releases?per_page=100");
-    list(&endpoint, r#".[] | select(.draft == false) | .tag_name as $tag | .assets[] | select(.name | endswith(".jar")) | {id,name,digest,updated:.updated_at,url:.browser_download_url,tag:$tag} | @json"#).await
+    let releases = github::list(&format!("repos/{org}/{repo}/releases")).await?;
+    Ok(releases.iter().flat_map(jars).collect())
 }
 
 async fn download(org: &str, repo: &str, asset: u64) -> Result<Vec<u8>, String> {
-    let endpoint = format!("repos/{org}/{repo}/releases/assets/{asset}");
-    github(
-        &["api", "-H", "Accept: application/octet-stream", &endpoint],
-        30 * 1024 * 1024,
-    )
-    .await
+    let path = format!("repos/{org}/{repo}/releases/assets/{asset}");
+    github::download(&path, MAX_JAR_BYTES).await
 }
 
 /// ¿El JAR declara el cargador y la versión de Minecraft del pack?
@@ -227,22 +192,34 @@ pub async fn studio_build(org: String, repo: String, etiqueta: String) -> Result
     if !etiqueta.is_empty() && (!component(&etiqueta) || etiqueta.len() > 80) {
         return Err("La etiqueta admite hasta 80 letras, números, puntos o guiones.".into());
     }
-    let release = format!("etiqueta={etiqueta}");
-    let repository = format!("{org}/{repo}");
-    let source = format!("organizacion={org}");
-    github(&["workflow", "run", "compilar-estudio.yml", "--repo", &repository, "-f", &source, "-f", &release], 64 * 1024)
-        .await.map_err(|_| "No se pudo iniciar el flujo. Comprobá que compilar-estudio.yml esté en la rama principal y que tu sesión tenga permiso de escritura en Actions.".to_string())?;
-    Ok(())
+    let start = async {
+        let info = github::get(&format!("repos/{org}/{repo}")).await?;
+        let body = json!({"ref": info["default_branch"],
+            "inputs": {"organizacion": org, "etiqueta": etiqueta}});
+        let path = format!("repos/{org}/{repo}/actions/workflows/compilar-estudio.yml/dispatches");
+        github::post(&path, &body).await
+    };
+    start.await.map_err(|e: String| format!("No se pudo iniciar el flujo. Comprobá que compilar-estudio.yml esté en la rama principal y que tu sesión tenga permiso de escritura en Actions. {e}"))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{component, device_code, hashes};
+    use super::{component, hashes, jars};
+    use serde_json::json;
     #[test]
-    fn encuentra_el_codigo_de_acceso() {
-        let line = "! One-time code (AB12-CD34) copied to clipboard";
-        assert_eq!(device_code(line), Some("AB12-CD34"));
-        assert_eq!(device_code("https://github.com/login/device"), None);
+    fn solo_lista_jar_de_releases_publicadas() {
+        let release = |draft: bool| {
+            json!({"draft": draft, "tag_name": "v1", "assets": [
+                {"id": 1, "name": "a.jar", "digest": null, "updated_at": "x", "browser_download_url": "u"},
+                {"id": 2, "name": "a.zip"}]})
+        };
+        assert_eq!(
+            jars(&release(false)),
+            [
+                json!({"id": 1, "name": "a.jar", "digest": null, "updated": "x", "url": "u", "tag": "v1"})
+            ]
+        );
+        assert!(jars(&release(true)).is_empty());
     }
     #[test]
     fn calcula_los_hashes_que_usa_packwiz() {

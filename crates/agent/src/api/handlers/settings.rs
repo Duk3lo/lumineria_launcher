@@ -118,6 +118,28 @@ pub(crate) async fn set_publish_config(
             "✅ Configuración de publicación actualizada.{destination} Dominio: {domain}"
         )),
     });
+    if github_repo.is_some() {
+        super::sync::sync_published(state, tx, false);
+    }
+}
+
+/// Renueva el acceso de la sesión de GitHub que ya usa este agente.
+pub(crate) async fn renew_github_token(
+    state: &AppState,
+    tx: &mpsc::UnboundedSender<ServerEvent>,
+    token: &str,
+) {
+    match github::renew_token(&state.root, token) {
+        Ok(true) => {
+            if let PublishTarget::Github { token, .. } = &mut *state.publish_target.write().await {
+                if let Some(saved) = github::load_token(&state.root) {
+                    *token = saved;
+                }
+            }
+        }
+        Ok(false) => {}
+        Err(e) => reject(tx, format!("No pude renovar el acceso a GitHub: {e:#}")),
+    }
 }
 
 pub(crate) async fn get_publish_config(state: &AppState, tx: &mpsc::UnboundedSender<ServerEvent>) {

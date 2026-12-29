@@ -183,9 +183,9 @@ export async function uploadServerIcon(id, dataBase64) {
     await invoke('upload_server_icon', { id, dataBase64 });
 }
 
-export async function setPublishConfigRemote(sshHost, remoteBase, domain, githubRepo, githubToken) {
+export async function setPublishConfigRemote(sshHost, remoteBase, domain, githubRepo, githubToken, githubSession = false) {
     updateStatus("Actualizando configuración de publicación...", "#f9e2af");
-    await invoke('set_publish_config_remote', { sshHost, remoteBase, domain, githubRepo, githubToken });
+    await invoke('set_publish_config_remote', { sshHost, remoteBase, domain, githubRepo, githubToken, githubSession });
 }
 
 export async function getPublishConfigRemote() {

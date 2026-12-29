@@ -9,6 +9,7 @@ mod jar_check;
 mod own_mods;
 mod public_server;
 mod publication;
+mod published;
 mod publisher;
 mod runtime;
 mod system;
@@ -157,7 +158,7 @@ async fn main() -> anyhow::Result<()> {
 
     match cli.command {
         Command::User { root, action } => {
-            let root = root.canonicalize()?;
+            let root = system::absolute_root(&root)?;
             match action {
                 UserCommand::Add { name } => {
                     let token = users::add(&root, &name, generate_token())?;
@@ -176,7 +177,7 @@ async fn main() -> anyhow::Result<()> {
         }
 
         Command::CheckDeps { install, root } => {
-            system::packwiz::init(&root.canonicalize()?);
+            system::packwiz::init(&system::absolute_root(&root)?);
             system::deps::check_and_maybe_install(install).await?
         }
 
@@ -195,7 +196,7 @@ async fn main() -> anyhow::Result<()> {
             acme_cache,
             acme_staging,
         } => {
-            let root = root.canonicalize()?;
+            let root = system::absolute_root(&root)?;
             installer::installer::init_cache(root.join(".cache"));
             let web_root = match web_root {
                 Some(path) => std::path::absolute(path)?,

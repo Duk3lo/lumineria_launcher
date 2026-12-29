@@ -1,13 +1,13 @@
 // Mods del estudio en la página de cada modpack: busca los JAR en las releases de
 // GitHub, permite incluirlos o quitarlos y, si se activa, los mantiene al día.
-import { invoke, listen } from '../core/tauri.js';
+import { invoke } from '../core/tauri.js';
 import { EVENTS, on } from '../core/events.js';
 import { busyStore, currentServerStore, serversStore } from '../core/appState.js';
 import { addMod, deleteFile, listPackwizMods } from '../features/actions.js';
+import { connectGithub } from '../features/github.js';
 import { showConfirm } from './confirmModal.js';
 import { h } from '../utils/dom.js';
 
-const DEVICE_URL = 'https://github.com/login/device';
 const STUDIOS = 'lumineria.studio.organization';
 const CACHE_MS = 5 * 60 * 1000;
 const AUTO_MS = 5 * 60 * 1000;
@@ -460,16 +460,11 @@ export function initStudioSelection() {
     };
     login.onclick = async () => {
         login.disabled = true;
-        const off = await listen('studio-login-code', ({ payload }) => {
-            status.textContent = 'Escribí este código en la página de GitHub que se abrió: ' + payload;
-            invoke('plugin:shell|open', { path: DEVICE_URL }).catch(() => { status.textContent += ' (' + DEVICE_URL + ')'; });
-        });
         try {
-            status.textContent = 'Pidiendo un código a GitHub…';
-            await invoke('studio_login');
+            await connectGithub(text => { status.textContent = text; });
             await refresh(true);
         } catch (e) { status.textContent = String(e); }
-        finally { off(); login.disabled = false; }
+        finally { login.disabled = false; }
     };
     apply.onclick = async () => {
         const { adds, removals } = changes(), id = pack;

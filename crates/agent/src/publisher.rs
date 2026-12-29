@@ -1,5 +1,5 @@
 use crate::error::AgentError;
-use crate::github::{self, Secret};
+use crate::github::{self, Secret, Upload};
 use crate::validation::{validate_remote_path, validate_ssh_host};
 use anyhow::{bail, Context, Result};
 use std::path::{Path, PathBuf};
@@ -51,12 +51,14 @@ fn sh_quote(path: &str) -> String {
     }
 }
 
+/// Las tres publican sobre la revisión `parent` y devuelven la nueva (solo GitHub).
 pub async fn publish_packwiz(
     target: &PublishTarget,
     local_pack_dir: &Path,
     local_database_dir: &Path,
     pack_key: &str,
-) -> Result<()> {
+    parent: Option<&str>,
+) -> Result<Option<String>> {
     // `pack_key` se usa como subdirectorio de `web_root` y de `base_path`, y en
     // ambos se hace `remove_dir_all`: no puede ser `..`, absoluto, etc.
     crate::validation::validate_server_id(pack_key).map_err(anyhow::Error::msg)?;
@@ -136,11 +138,19 @@ pub async fn publish_packwiz(
             set_permissions_recursive(web_root, 0o755).await.ok();
 
             if let PublishTarget::Github { repo, token, .. } = target {
-                push_to_github(repo, token, web_root, &format!("Publicar {pack_key}")).await?;
+                let upload = Upload {
+                    message: &format!("Publicar {pack_key}"),
+                    parent,
+                    pack: Some(pack_key),
+                    file: "modpacks.json",
+                };
+                return push_to_github(repo, token, web_root, &upload)
+                    .await
+                    .map(Some);
             }
         }
     }
-    Ok(())
+    Ok(None)
 }
 
 /// Publica `studio.json` o `modpacks.json` y las imágenes, sin tocar los packs.
@@ -148,7 +158,8 @@ pub async fn publish_catalog(
     target: &PublishTarget,
     local_database_dir: &Path,
     file: &'static str,
-) -> Result<()> {
+    parent: Option<&str>,
+) -> Result<Option<String>> {
     match target {
         PublishTarget::Ssh {
             ssh_host,
@@ -181,18 +192,27 @@ pub async fn publish_catalog(
             }
             set_permissions_recursive(web_root, 0o755).await.ok();
             if let PublishTarget::Github { repo, token, .. } = target {
-                push_to_github(repo, token, web_root, &format!("Publicar {file}")).await?;
+                let upload = Upload {
+                    message: &format!("Publicar {file}"),
+                    parent,
+                    pack: None,
+                    file,
+                };
+                return push_to_github(repo, token, web_root, &upload)
+                    .await
+                    .map(Some);
             }
         }
     }
-    Ok(())
+    Ok(None)
 }
 
 pub async fn unpublish_packwiz(
     target: &PublishTarget,
     local_database_dir: &Path,
     pack_key: &str,
-) -> Result<()> {
+    parent: Option<&str>,
+) -> Result<Option<String>> {
     // `pack_key` se usa como subdirectorio de `web_root` y de `base_path`, y en
     // ambos se hace `remove_dir_all`: no puede ser `..`, absoluto, etc.
     crate::validation::validate_server_id(pack_key).map_err(anyhow::Error::msg)?;
@@ -250,16 +270,29 @@ pub async fn unpublish_packwiz(
             }
 
             if let PublishTarget::Github { repo, token, .. } = target {
-                push_to_github(repo, token, web_root, &format!("Quitar {pack_key}")).await?;
+                let upload = Upload {
+                    message: &format!("Quitar {pack_key}"),
+                    parent,
+                    pack: Some(pack_key),
+                    file: "modpacks.json",
+                };
+                return push_to_github(repo, token, web_root, &upload)
+                    .await
+                    .map(Some);
             }
         }
     }
-    Ok(())
+    Ok(None)
 }
 
 /// Sube el sitio local a GitHub Pages y deja constancia en el log del agente.
-async fn push_to_github(repo: &str, token: &Secret, web_root: &Path, message: &str) -> Result<()> {
-    let report = github::sync_dir(repo, token, web_root, message)
+async fn push_to_github(
+    repo: &str,
+    token: &Secret,
+    web_root: &Path,
+    upload: &Upload<'_>,
+) -> Result<String> {
+    let report = github::sync_dir(repo, token, web_root, upload)
         .await
         .context("no pude publicar en GitHub")?;
     tracing::info!(
@@ -273,7 +306,7 @@ async fn push_to_github(repo: &str, token: &Secret, web_root: &Path, message: &s
             " (nada que commitear)"
         }
     );
-    Ok(())
+    Ok(report.head)
 }
 
 /// Copia recursiva simple (no sigue symlinks, suficiente para packs/mods/imágenes).

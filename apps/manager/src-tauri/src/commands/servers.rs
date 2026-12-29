@@ -26,7 +26,15 @@ pub async fn set_publish_config_remote(
     domain: String,
     github_repo: Option<String>,
     github_token: Option<String>,
+    github_session: bool,
 ) -> Result<(), ManagerError> {
+    // El acceso de la sesión va del llavero al agente sin pasar por la interfaz.
+    let github_token = if github_session {
+        let token = crate::core::github::session_token().await;
+        Some(token.map_err(ManagerError::InvalidInput)?)
+    } else {
+        github_token
+    };
     send(
         &state,
         ClientRequest::SetPublishConfig {
@@ -83,6 +91,11 @@ pub async fn set_pack_featured(
     featured: bool,
 ) -> Result<(), ManagerError> {
     send(&state, ClientRequest::SetPackFeatured { id, featured }).await
+}
+
+#[tauri::command]
+pub async fn sync_published(state: State<'_, AppState>) -> Result<(), ManagerError> {
+    send(&state, ClientRequest::SyncPublished).await
 }
 
 #[tauri::command]
@@ -621,9 +634,13 @@ pub async fn open_folder_in_os(path: String) -> Result<(), ManagerError> {
     #[cfg(target_os = "macos")]
     let command = "open";
 
-    std::process::Command::new(command)
-        .arg(&canonical)
-        .spawn()?;
+    // Explorer no abre las rutas `\\?\C:\...` de `canonicalize`.
+    let target = if cfg!(windows) {
+        std::path::absolute(&path)?
+    } else {
+        canonical
+    };
+    std::process::Command::new(command).arg(target).spawn()?;
     Ok(())
 }
 

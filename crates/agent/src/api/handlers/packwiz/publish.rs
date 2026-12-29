@@ -4,14 +4,16 @@ use crate::api::state::{with_busy_guard, AppState};
 use crate::api::utils::EnvFile;
 use crate::own_mods;
 use crate::publication;
+use crate::published;
 use crate::publisher::PublishTarget;
 use crate::system::packwiz;
 use lumineria_common::bridge::{self, Bridge, Mode};
 use protocol::{PackServerUpdate, PackwizImage, ServerEvent};
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::fs;
-use tokio::sync::{mpsc, RwLock};
+use tokio::sync::{mpsc, Mutex, RwLock};
 
 fn display_loader_name(server_type: &str) -> String {
     match server_type.to_lowercase().as_str() {
@@ -85,10 +87,14 @@ impl PackMeta {
     }
 }
 
+type Busy = Arc<Mutex<HashSet<String>>>;
+
 /// Estado compartido por los pasos de una publicación. Cada paso devuelve
 /// `Err(línea)` con el mensaje (ya formateado) que se muestra en el log.
 struct PublishJob {
     bridge: Option<Mode>,
+    root: Arc<PathBuf>,
+    busy: Busy,
     id: String,
     pack_key: String,
     dest_dir: PathBuf,
@@ -121,6 +127,10 @@ impl PublishJob {
             ));
         }
 
+        let _turn = published::lock().await;
+        let target = target.read().await.clone();
+        let parent = self.pull(&target).await?;
+
         let meta = self.read_meta().await;
         if !crate::installer::packwiz_db::is_client_loader(&meta.server_type) {
             return Err(format!(
@@ -136,8 +146,10 @@ impl PublishJob {
         self.init_pack().await?;
         self.refresh_own_jars().await?;
         self.refresh_pack().await?;
-        let published = publication::Record::new(&self.pack_key, &self.pack_dir);
-        let target = target.read().await.clone();
+        let record = publication::Record::new(&self.pack_key, &self.pack_dir);
+        let snapshot = published::snapshot(&self.pack_dir)
+            .await
+            .map_err(|e| format!("❌ No pude leer el pack: {e:#}"))?;
         if matches!(target, PublishTarget::Github { .. }) {
             crate::github::validate_pack(&self.pack_dir).map_err(|e| format!("❌ {e:#}"))?;
         }
@@ -146,15 +158,61 @@ impl PublishJob {
             .await?;
         self.log("✅ modpacks.json actualizado localmente.");
 
-        self.upload(&target).await?;
-        if let Err(e) = published.save(&self.dest_dir) {
-            self.log(format!("⚠️ No pude anotar la publicación: {e}"));
+        let head = match self.upload(&target, parent.as_deref()).await {
+            Ok(head) => head,
+            Err(e) => {
+                published::failed(&self.root, &target);
+                return Err(e);
+            }
+        };
+        let done = published::Done::Pack {
+            server_dir: &self.dest_dir,
+            key: &self.pack_key,
+            snapshot,
+        };
+        if let Err(e) = record
+            .save(&self.dest_dir)
+            .map_err(anyhow::Error::from)
+            .and_then(|()| published::published(&self.root, &target, head, done))
+        {
+            self.log(format!("⚠️ No pude anotar la publicación: {e:#}"));
         }
+        self.sync_server().await;
         let _ = self.tx.send(ServerEvent::Ack {
             ok: true,
             message: Some("Publicación completada".into()),
         });
         Ok(())
+    }
+
+    /// Trae lo publicado antes de publicar encima. Devuelve la revisión de partida.
+    async fn pull(&self, target: &PublishTarget) -> Result<Option<String>, String> {
+        let options = published::Options {
+            own: Some(&self.id),
+            restore: false,
+        };
+        let report = published::sync(&self.root, &self.busy, target, options)
+            .await
+            .map_err(|e| format!("❌ No pude comprobar lo publicado: {e:#}"))?;
+        for line in report.changes.iter().chain(&report.warnings) {
+            self.log(format!("🔄 {line}"));
+        }
+        if report.conflicts.contains(&self.id) {
+            return Err(format!(
+                "❌ No se publicó '{}': otra persona cambió los mismos archivos. Quedó su versión y la tuya está en la papelera. Revisá el pack y volvé a publicar.",
+                self.id
+            ));
+        }
+        if matches!(target, PublishTarget::Github { .. }) {
+            if let Some(owner) = published::other_owner(&self.root, &self.dest_dir, &self.pack_key)
+            {
+                return Err(format!(
+                    "❌ '{}' ya está publicado desde el proyecto '{owner}'. Elegí otra clave.",
+                    self.pack_key
+                ));
+            }
+        }
+        Ok(report.head)
     }
 
     async fn init_pack(&self) -> Result<(), String> {
@@ -323,26 +381,33 @@ impl PublishJob {
             .map_err(|e| format!("❌ Fallo al generar modpacks.json: {}", e))
     }
 
-    /// Sube el pack al destino y deja el servidor local con los mods nuevos.
-    async fn upload(&self, target: &PublishTarget) -> Result<(), String> {
-        crate::publisher::publish_packwiz(
+    async fn upload(
+        &self,
+        target: &PublishTarget,
+        parent: Option<&str>,
+    ) -> Result<Option<String>, String> {
+        let head = crate::publisher::publish_packwiz(
             target,
             &self.pack_dir,
             &self.database_dir,
             &self.pack_key,
+            parent,
         )
         .await
-        .map_err(|e| format!("❌ Error en publicación: {}", e))?;
+        .map_err(|e| format!("❌ Error en publicación: {e:#}"))?;
         self.log("🚀 Sincronización completada. El modpack está en línea.");
+        Ok(head)
+    }
 
+    /// Deja el servidor local con los mods recién publicados.
+    async fn sync_server(&self) {
         if crate::runtime::is_pack_only(&self.dest_dir).await {
-            return Ok(());
+            return;
         }
         match sync_mods_to_running_server(&self.dest_dir, &self.id, &self.tx).await {
             Ok(()) => self.log("✅ Mods del servidor actualizados (archivos viejos eliminados)."),
             Err(e) => self.log(format!("❌ Error al sincronizar mods del servidor: {e}")),
         }
-        Ok(())
     }
 }
 
@@ -389,6 +454,8 @@ pub(crate) async fn publish(
     let tx_for_guard = tx.clone();
     let dest_dir = state.root.join(&id);
     let job = PublishJob {
+        root: state.root.clone(),
+        busy: busy.clone(),
         bridge,
         id: id.clone(),
         pack_key: crate::docker::discovery::sanitize_container_name(&pack_key),
@@ -422,6 +489,7 @@ pub(crate) async fn unpublish(
     let tx_clone = tx.clone();
     let root_clone = state.root.clone();
     let target_arc = state.publish_target.clone();
+    let busy = state.busy.clone();
     tokio::spawn(async move {
         let pack_key = crate::docker::discovery::sanitize_container_name(&pack_key);
         let database_dir = root_clone.join("lumineria_database");
@@ -429,6 +497,25 @@ pub(crate) async fn unpublish(
             id: id.clone(),
             line: format!("> Quitando publicación de '{}'...", pack_key),
         });
+
+        let _turn = published::lock().await;
+        let target_value = target_arc.read().await.clone();
+        let options = published::Options {
+            own: Some(&id),
+            restore: false,
+        };
+        let parent = match published::sync(&root_clone, &busy, &target_value, options).await {
+            Ok(report) => report.head,
+            Err(e) => {
+                let line = format!("❌ No pude comprobar lo publicado: {e:#}");
+                let _ = tx_clone.send(ServerEvent::PackwizLog {
+                    id,
+                    line: line.clone(),
+                });
+                let _ = tx_clone.send(ServerEvent::Error { message: line });
+                return;
+            }
+        };
 
         let existed =
             match crate::installer::packwiz_db::remove_entry(&database_dir, &pack_key).await {
@@ -449,20 +536,30 @@ pub(crate) async fn unpublish(
             });
         }
 
-        let target_value = target_arc.read().await.clone();
-
-        match crate::publisher::unpublish_packwiz(&target_value, &database_dir, &pack_key).await {
-            Ok(()) => {
+        let result = crate::publisher::unpublish_packwiz(
+            &target_value,
+            &database_dir,
+            &pack_key,
+            parent.as_deref(),
+        )
+        .await;
+        match result {
+            Ok(head) => {
                 publication::forget(&root_clone.join(&id), &pack_key);
+                let done = published::Done::Removed(&pack_key);
+                if let Err(e) = published::published(&root_clone, &target_value, head, done) {
+                    tracing::warn!("no pude anotar la retirada: {e:#}");
+                }
                 let _ = tx_clone.send(ServerEvent::PackwizLog {
                     id: id.clone(),
-                    line: "🗑️ Publicación eliminada de Nginx y del VPS.".into(),
+                    line: "🗑️ Publicación eliminada.".into(),
                 });
             }
             Err(e) => {
+                published::failed(&root_clone, &target_value);
                 let _ = tx_clone.send(ServerEvent::PackwizLog {
                     id: id.clone(),
-                    line: format!("❌ Error al despublicar: {}", e),
+                    line: format!("❌ Error al despublicar: {e:#}"),
                 });
             }
         }

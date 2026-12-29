@@ -44,6 +44,7 @@ pub async fn serve(
         activity: broadcast::channel(64).0,
     };
     tokio::spawn(crate::trash::purge_loop(state.root.as_ref().clone()));
+    tokio::spawn(super::handlers::sync::watch(state.clone()));
     let app = Router::new()
         .route("/ws", get(ws_handler))
         .with_state(state);
@@ -432,6 +433,8 @@ fn capabilities(invites: bool) -> Vec<String> {
         "project_modes".into(),
         "studio_selection".into(),
         "pack_catalog".into(),
+        "published_sync".into(),
+        "github_login".into(),
     ];
     if invites {
         list.push("pack_invites".into());
@@ -447,7 +450,9 @@ fn solo_anuncia_invitaciones_con_servidor_publico() {
             "pack_server",
             "project_modes",
             "studio_selection",
-            "pack_catalog"
+            "pack_catalog",
+            "published_sync",
+            "github_login"
         ]
     );
     assert_eq!(
@@ -458,6 +463,8 @@ fn solo_anuncia_invitaciones_con_servidor_publico() {
             "project_modes",
             "studio_selection",
             "pack_catalog",
+            "published_sync",
+            "github_login",
             "pack_invites"
         ]
     );

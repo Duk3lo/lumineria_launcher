@@ -34,3 +34,7 @@ duplicados:
 # Genera el instalador del launcher
 build-launcher:
     cd apps/launcher && cargo tauri build
+
+# Genera el instalador del manager (sin firmar para el actualizador: eso lo hace GitHub)
+build-manager:
+    cd apps/manager && cargo tauri build --config '{"bundle":{"createUpdaterArtifacts":false}}'

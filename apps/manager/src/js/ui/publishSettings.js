@@ -2,6 +2,7 @@ import { invoke } from '../core/tauri.js';
 import { STATE } from '../core/state.js';
 import { toastError, toastWarning, toastSuccess } from './toast.js';
 import { setPublishConfigRemote, getPublishConfigRemote } from '../features/actions.js';
+import { agentSessionSupported, connectGithub, forgetAgentSessions, openUrl, setAgentSession } from '../features/github.js';
 import { renderPublishDestination } from './serverDetail/publish.js';
 
 const GITHUB_REPO_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
@@ -20,6 +21,8 @@ const DESTINATIONS = {
 let pendingFill = false;
 let tokenSaved = false;          // el agente tiene un token guardado (data.github_token_set)
 let tokenClearRequested = false; // el usuario pidió olvidar el token para el próximo Guardar
+let useSession = false;          // el próximo Guardar publica con la cuenta conectada
+let installUrl = '';
 let destination = 'local';       // 'github' | 'ssh' | 'local'
 
 function el(id) {
@@ -89,6 +92,103 @@ function applyGithubState(repo, tokenIsSet) {
     resetTokenInput();
 }
 
+// ---------- Cuenta de GitHub ----------
+
+function showAccount({ login = null, repos = null, text }) {
+    el('gh-status').textContent = text;
+    el('gh-connect').classList.toggle('hidden', !!login);
+    el('gh-logout').classList.toggle('hidden', !login);
+    for (const id of ['gh-allow', 'gh-check']) el(id).classList.toggle('hidden', !login);
+    el('gh-repo-row').classList.toggle('hidden', !repos?.length);
+    el('gh-repo').replaceChildren(...(repos || []).map(repo => {
+        const option = document.createElement('option');
+        option.value = repo.name;
+        option.textContent = repo.name + (repo.pages ? ' (ya tiene web)' : '');
+        return option;
+    }));
+    const saved = repos?.find(repo => repo.name === el('ps-github-repo').value.trim());
+    if (saved) el('gh-repo').value = saved.name;
+}
+
+async function refreshAccount() {
+    try {
+        const account = await invoke('github_account');
+        installUrl = account.install_url;
+        const { login } = account;
+        if (!login) {
+            showAccount({ text: 'Conectate para publicar sin tokens. Tu clave solo se escribe en GitHub.' });
+            return;
+        }
+        showAccount({ login, text: `Conectado como ${login}. Buscando dónde podés publicar…` });
+        const repos = await invoke('github_repositories');
+        showAccount({
+            login, repos,
+            text: repos.length
+                ? `Conectado como ${login}. Elegí dónde publicar.`
+                : `Conectado como ${login}, pero todavía no podés publicar en ningún repositorio. Si administrás la organización, pulsá «Dar permiso a mi organización». Si no, pedile a quien la administra que lo haga y que te dé permiso de escritura en el repositorio.`,
+        });
+    } catch (e) {
+        el('gh-status').textContent = String(e.message || e);
+    }
+}
+
+function initAccount() {
+    el('gh-connect').onclick = async () => {
+        el('gh-connect').disabled = true;
+        try {
+            await connectGithub(text => { el('gh-status').textContent = text; });
+            await refreshAccount();
+        } catch (e) {
+            el('gh-status').textContent = String(e.message || e);
+        } finally {
+            el('gh-connect').disabled = false;
+        }
+    };
+    el('gh-allow').onclick = () => openUrl(installUrl).then(() => {
+        el('gh-status').textContent = 'Elegí tu organización y el repositorio en GitHub. Al terminar, pulsá «Volver a comprobar».';
+    }).catch(() => { el('gh-status').textContent = 'Abrí esta página: ' + installUrl; });
+    el('gh-check').onclick = refreshAccount;
+    el('gh-logout').onclick = async () => {
+        await invoke('github_logout');
+        forgetAgentSessions();
+        refreshAccount();
+    };
+    el('gh-use').onclick = async () => {
+        if (!agentSessionSupported()) {
+            toastWarning('Actualizá el agente para publicar con tu cuenta de GitHub.');
+            return;
+        }
+        el('gh-use').disabled = true;
+        try { await publishWithAccount(el('gh-repo').value); }
+        finally { el('gh-use').disabled = false; }
+    };
+}
+
+/** Publica en `repo` con la cuenta conectada. */
+async function publishWithAccount(repo) {
+    el('ps-github-repo').value = repo;
+    autoFillDomain(repo);
+    selectDestination('github');
+    resetTokenInput();
+    useSession = true;
+    try { await el('btn-ps-save').onclick(); }
+    finally { useSession = false; }
+}
+
+/** Repositorio que se puede elegir sin preguntar: el ya configurado o el único con web. */
+export function onlyChoice(repos, config) {
+    if (config.ssh_host) return null;
+    const options = repos.filter(repo => config.github_repo ? repo.name === config.github_repo : repo.pages);
+    return options.length === 1 ? options[0].name : null;
+}
+
+/** Deja listo el agente local recién conectado. Si hay que decidir algo, abre Publicación. */
+export async function setUpPublishing(repos) {
+    const repo = onlyChoice(repos, await loadSavedConfig());
+    if (repo) await publishWithAccount(repo);
+    else openPublishView();
+}
+
 // Se llama desde main.js cuando llega el evento "publish_config" del agente remoto
 export function applyRemotePublishConfig(cfg) {
     renderPublishDestination(cfg);
@@ -130,9 +230,13 @@ async function loadSavedConfig() {
         el('ps-acme-email').value = cfg.acme_email || '';
         applyGithubState(cfg.github_repo, false);
         selectDestination(destinationOf(cfg));
-    } catch (e) { /* si falla, quedan los placeholders vacíos */ }
-    // El agente local informa de si ya tiene un token guardado.
-    getPublishConfigRemote().catch(() => { /* sin conexión: no se muestra el estado */ });
+        // El agente local informa de si ya tiene un token guardado.
+        getPublishConfigRemote().catch(() => { /* sin conexión: no se muestra el estado */ });
+        return cfg;
+    } catch (e) {
+        toastError(e, 'No se pudo leer la configuración de publicación');
+        return {};
+    }
 }
 
 // Muestra la vista "Publicación" en el área de contenido y marca su entrada de la barra lateral.
@@ -141,7 +245,7 @@ function openPublishView() {
     el('btn-publish-settings').classList.add('active');
     MAIN_VIEWS.forEach(id => el(id)?.classList.add('hidden'));
     el('view-publish-settings').classList.remove('hidden');
-    loadSavedConfig();
+    loadSavedConfig().then(refreshAccount);
 }
 
 export function initPublishSettings() {
@@ -149,6 +253,7 @@ export function initPublishSettings() {
     const tokenInput = el('ps-github-token');
 
     el('btn-publish-settings').onclick = openPublishView;
+    initAccount();
 
     for (const key of Object.keys(DESTINATIONS)) {
         el(`ps-dest-${key}`).onclick = () => selectDestination(key);
@@ -207,9 +312,9 @@ export function initPublishSettings() {
 
         try {
             if (STATE.mode === 'remote') {
-                await setPublishConfigRemote(sshHost, remoteBase, domain, githubRepo, githubToken);
+                await setPublishConfigRemote(sshHost, remoteBase, domain, githubRepo, githubToken, useSession);
                 if (githubToken === TOKEN_CLEAR_MARK) tokenSaved = false;
-                else if (githubToken) tokenSaved = true;
+                else if (githubToken || useSession) tokenSaved = true;
                 resetTokenInput();
             } else {
                 const publicBind = el('ps-public-bind').value.trim() || null;
@@ -220,12 +325,13 @@ export function initPublishSettings() {
                 });
                 // Aplicarlo ya al agente local (token incluido) sin esperar a reiniciarlo.
                 if (githubRepo || githubToken) {
-                    await setPublishConfigRemote(sshHost, remoteBase, domain, githubRepo, githubToken);
+                    await setPublishConfigRemote(sshHost, remoteBase, domain, githubRepo, githubToken, useSession);
                     if (githubToken === TOKEN_CLEAR_MARK) tokenSaved = false;
-                    else if (githubToken) tokenSaved = true;
+                    else if (githubToken || useSession) tokenSaved = true;
                     resetTokenInput();
                 }
             }
+            if (useSession || githubToken) setAgentSession(useSession);
             toastSuccess('Configuración de publicación guardada');
         } catch (e) {
             toastError(e, "No se pudo guardar la configuración");

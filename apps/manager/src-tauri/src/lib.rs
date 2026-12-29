@@ -12,6 +12,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(AppState {
             connection: Mutex::new(None),
             local_agent: Mutex::new(None),
@@ -46,6 +47,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             // --- Connection / Local Agent ---
+            commands::update::update_manager,
             commands::connection::pick_folder,
             commands::connection::default_server_folder,
             commands::connection::start_local_agent,
@@ -107,10 +109,15 @@ pub fn run() {
             commands::servers::manage_invite,
             commands::servers::set_studio_remote,
             commands::servers::set_pack_featured,
+            commands::servers::sync_published,
             commands::servers::get_studio_remote,
             commands::organization::studio_repositories,
             commands::organization::studio_session,
             commands::organization::studio_login,
+            commands::organization::github_account,
+            commands::organization::github_logout,
+            commands::organization::github_repositories,
+            commands::organization::github_renew,
             commands::organization::studio_assets,
             commands::organization::studio_asset_supported,
             commands::organization::studio_build,

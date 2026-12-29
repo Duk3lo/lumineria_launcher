@@ -3,6 +3,8 @@
 use super::super::state::AppState;
 use crate::installer::packwiz_db;
 use crate::publication;
+use crate::published::{self, Done};
+use crate::publisher::PublishTarget;
 use lumineria_common::studio::Studio;
 use protocol::{PackwizImage, ServerEvent};
 use std::path::Path;
@@ -78,10 +80,32 @@ fn pack_key(dir: &Path, id: &str, database_dir: &Path) -> String {
         .map_or_else(|| id.to_string(), |p| p.key)
 }
 
-/// Cambia el catálogo y lo publica. Si no se puede publicar, deja el anterior.
+/// Trae lo publicado antes de cambiarlo. Devuelve la revisión de partida.
+async fn pull(
+    state: &AppState,
+    tx: &mpsc::UnboundedSender<ServerEvent>,
+    target: &PublishTarget,
+) -> Result<Option<String>, String> {
+    let report = published::sync(
+        &state.root,
+        &state.busy,
+        target,
+        published::Options::default(),
+    )
+    .await
+    .map_err(|e| format!("No pude comprobar lo publicado: {e:#}"))?;
+    let head = report.head.clone();
+    if let Some(event) = super::sync::event(report) {
+        let _ = tx.send(event);
+    }
+    Ok(head)
+}
+
+/// Cambia el catálogo y lo publica sobre `parent`. Si no se puede publicar, deja el anterior.
 /// Devuelve `false` si el pack aún no está publicado.
 async fn publish_edit(
     state: &AppState,
+    (target, parent): (&PublishTarget, Option<&str>),
     key: &str,
     edit: impl FnOnce(&mut packwiz_db::Catalog),
 ) -> Result<bool, String> {
@@ -92,15 +116,26 @@ async fn publish_edit(
     else {
         return Ok(false);
     };
-    let target = state.publish_target.read().await.clone();
-    if let Err(e) = crate::publisher::publish_catalog(&target, &database_dir, "modpacks.json").await
-    {
-        packwiz_db::restore_catalog(&database_dir, &previous)
-            .await
-            .map_err(|e| format!("{e:#}"))?;
-        return Err(format!("No se pudo publicar el catálogo: {e:#}"));
-    }
+    let result =
+        crate::publisher::publish_catalog(target, &database_dir, "modpacks.json", parent).await;
+    let head = match result {
+        Ok(head) => head,
+        Err(e) => {
+            published::failed(&state.root, target);
+            packwiz_db::restore_catalog(&database_dir, &previous)
+                .await
+                .map_err(|e| format!("{e:#}"))?;
+            return Err(format!("No se pudo publicar el catálogo: {e:#}"));
+        }
+    };
+    note(state, target, head, Done::Catalog);
     Ok(true)
+}
+
+fn note(state: &AppState, target: &PublishTarget, head: Option<String>, done: Done<'_>) {
+    if let Err(e) = published::published(&state.root, target, head, done) {
+        tracing::warn!("no pude anotar la publicación: {e:#}");
+    }
 }
 
 pub(crate) async fn set_featured(
@@ -109,13 +144,22 @@ pub(crate) async fn set_featured(
     id: String,
     featured: bool,
 ) {
+    let _turn = published::lock().await;
+    let target = state.publish_target.read().await.clone();
+    let parent = match pull(state, tx, &target).await {
+        Ok(parent) => parent,
+        Err(message) => {
+            let _ = tx.send(ServerEvent::Error { message });
+            return;
+        }
+    };
     let key = pack_key(
         &state.root.join(&id),
         &id,
         &state.root.join("lumineria_database"),
     );
     let edit = |map: &mut packwiz_db::Catalog| packwiz_db::set_featured(map, &key, featured);
-    let event = match publish_edit(state, &key, edit).await {
+    let event = match publish_edit(state, (&target, parent.as_deref()), &key, edit).await {
         Ok(true) => ServerEvent::Ack {
             ok: true,
             message: Some(if featured {
@@ -134,6 +178,7 @@ pub(crate) async fn set_featured(
 
 async fn save_and_publish(
     state: &AppState,
+    tx: &mpsc::UnboundedSender<ServerEvent>,
     id: Option<&str>,
     mut studio: Studio,
     logo: Option<PackwizImage>,
@@ -146,7 +191,10 @@ async fn save_and_publish(
             return Err("Ese modpack no existe.".into());
         }
     }
+    let _turn = published::lock().await;
     let target = state.publish_target.read().await.clone();
+    // Antes de guardar las imágenes: traer lo publicado las reemplazaría.
+    let parent = pull(state, tx, &target).await?;
     let domain = super::packwiz::public_domain(state.domain.read().await.clone(), &target);
     tokio::fs::create_dir_all(&database_dir)
         .await
@@ -189,15 +237,20 @@ async fn save_and_publish(
             }
         };
         // Sin publicar todavía, la marca sale con el pack.
-        return publish_edit(state, &key, edit).await.map(|_| ());
+        return publish_edit(state, (&target, parent.as_deref()), &key, edit)
+            .await
+            .map(|_| ());
     }
     let json = serde_json::to_string_pretty(&brand).map_err(|e| e.to_string())?;
     tokio::fs::write(database_dir.join("studio.json"), json)
         .await
         .map_err(|e| e.to_string())?;
-    crate::publisher::publish_catalog(&target, &database_dir, "studio.json")
-        .await
-        .map_err(|e| format!("Guardado, pero no se pudo publicar: {e:#}"))
+    let head =
+        crate::publisher::publish_catalog(&target, &database_dir, "studio.json", parent.as_deref())
+            .await
+            .map_err(|e| format!("Guardado, pero no se pudo publicar: {e:#}"))?;
+    note(state, &target, head, Done::Studio);
+    Ok(())
 }
 
 pub(crate) async fn set_studio(
@@ -208,7 +261,7 @@ pub(crate) async fn set_studio(
     logo: Option<PackwizImage>,
     cover: Option<PackwizImage>,
 ) {
-    match save_and_publish(state, id.as_deref(), studio, logo, cover).await {
+    match save_and_publish(state, tx, id.as_deref(), studio, logo, cover).await {
         Ok(()) => {
             let _ = tx.send(ServerEvent::Ack {
                 ok: true,

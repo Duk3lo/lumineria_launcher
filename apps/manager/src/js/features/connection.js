@@ -78,7 +78,7 @@ function useRecent(r) {
         STATE.selectedFolder = r.folder;
         el('folder-path').textContent = r.folder;
         el('btn-start-local').disabled = false;
-        toast('Carpeta elegida. Pulsa "Iniciar y Conectar".', 'info', { duration: 3000 });
+        toast('Carpeta elegida. Pulsa «Entrar sin GitHub» o entra con tu cuenta.', 'info', { duration: 3000 });
         return;
     }
     switchTab('remote');
@@ -224,6 +224,21 @@ async function useDefaultFolder(force = false) {
     }
 }
 
+/** Arranca el agente de este equipo y se conecta. Devuelve si lo consiguió. */
+export async function startLocal() {
+    STATE.mode = 'local';
+    try {
+        const url = await invoke('start_local_agent', { rootPath: STATE.selectedFolder });
+        const ok = await connectAgent(url);
+        if (ok) await invoke('save_last_connection', { mode: 'local', folder: STATE.selectedFolder, url: null });
+        return ok;
+    } catch (e) {
+        setConnection(CONN.ERROR, { detail: friendlyError(e), canRetry: true });
+        toastError(e, 'No se pudo iniciar el agente local');
+        return false;
+    }
+}
+
 export function initConnection() {
     useDefaultFolder();
     el('btn-default-folder').onclick = () => useDefaultFolder(true);
@@ -238,17 +253,7 @@ export function initConnection() {
         if (picked) selectFolder(picked);
     };
 
-    withGuard(el('btn-start-local'), async () => {
-        STATE.mode = 'local';
-        try {
-            const url = await invoke('start_local_agent', { rootPath: STATE.selectedFolder });
-            const ok = await connectAgent(url);
-            if (ok) await invoke('save_last_connection', { mode: 'local', folder: STATE.selectedFolder, url: null });
-        } catch (e) {
-            setConnection(CONN.ERROR, { detail: friendlyError(e), canRetry: true });
-            toastError(e, 'No se pudo iniciar el agente local');
-        }
-    }, 'Conectando...');
+    withGuard(el('btn-start-local'), startLocal, 'Conectando...');
 
     withGuard(el('btn-connect-remote'), async () => {
         const url = el('input-url').value.trim();

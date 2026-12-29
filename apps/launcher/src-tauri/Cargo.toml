@@ -28,7 +28,7 @@ lumineria-common = { workspace = true }
 # --- PLUGINS EXTRA DE TAURI V2 ---
 tauri-plugin-shell = "2"
 tauri-plugin-dialog = "2"
-tauri-plugin-updater = "2"
+tauri-plugin-updater = { workspace = true }
 tauri-plugin-process = "2"
 tauri-plugin-prevent-default = "1"
 

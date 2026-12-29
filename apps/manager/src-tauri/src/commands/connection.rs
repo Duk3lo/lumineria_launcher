@@ -185,6 +185,28 @@ fn agent_pid_path(app: &AppHandle) -> Result<std::path::PathBuf, ManagerError> {
 /// Mata un agente huérfano de una sesión anterior (p. ej. tras un cierre
 /// forzado), pero solo si el PID guardado sigue siendo un `lumineria-agent`:
 /// el PID puede haberse reutilizado por otro proceso.
+#[cfg(windows)]
+fn kill_stale_agent(pid_path: &std::path::Path) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let Ok(pid_str) = std::fs::read_to_string(pid_path) else {
+        return;
+    };
+    let Ok(pid) = pid_str.trim().parse::<u32>() else {
+        return;
+    };
+    // Los dos filtros se exigen a la vez: sin coincidencia no termina nada.
+    if let Err(e) = std::process::Command::new("taskkill")
+        .args(["/F", "/FI", &format!("PID eq {pid}")])
+        .args(["/FI", "IMAGENAME eq lumineria-agent.exe"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .status()
+    {
+        eprintln!("[Agente Local] no pude terminar el agente anterior ({pid}): {e}");
+    }
+}
+
+#[cfg(not(windows))]
 fn kill_stale_agent(pid_path: &std::path::Path) {
     let Ok(pid_str) = std::fs::read_to_string(pid_path) else {
         return;

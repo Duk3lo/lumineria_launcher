@@ -189,21 +189,12 @@ async fn download_go(tools: &Path) -> anyhow::Result<PathBuf> {
     .await
 }
 
-/// Go no entiende las rutas `\\?\C:\...` que devuelve `canonicalize` en Windows.
-fn plain_path(path: &Path) -> PathBuf {
-    match path.to_str().and_then(|p| p.strip_prefix(r"\\?\")) {
-        Some(rest) if rest.get(1..2) == Some(":") => PathBuf::from(rest),
-        _ => path.to_path_buf(),
-    }
-}
-
 /// `go install` de packwiz sin tocar nada del usuario: todo queda en `tools`.
 async fn build(go: &Path, tools: &Path) -> anyhow::Result<()> {
     progress("Compilando packwiz (puede tardar unos minutos)", 75);
-    let tools = plain_path(tools);
     let mut cmd = Command::new(go);
     cmd.args(["install", PACKWIZ_MODULE])
-        .current_dir(&tools)
+        .current_dir(tools)
         .env("GOBIN", tools.join("staging"))
         .env("GOPATH", tools.join("gopath"))
         .env("GOMODCACHE", tools.join("gopath").join("pkg").join("mod"))
@@ -300,15 +291,5 @@ mod tests {
             let failed = run_refresh(Path::new("false"), dir.path()).await;
             assert!(matches!(failed, Err(PackwizError::Refresh(_))));
         }
-    }
-
-    #[test]
-    fn plain_path_strips_only_the_verbatim_drive_prefix() {
-        assert_eq!(plain_path(Path::new(r"\\?\C:\a")), Path::new(r"C:\a"));
-        assert_eq!(
-            plain_path(Path::new(r"\\?\UNC\srv\a")),
-            Path::new(r"\\?\UNC\srv\a")
-        );
-        assert_eq!(plain_path(Path::new("/srv/a")), Path::new("/srv/a"));
     }
 }

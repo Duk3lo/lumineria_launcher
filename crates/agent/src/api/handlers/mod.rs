@@ -10,6 +10,7 @@ mod project;
 mod servers;
 mod settings;
 mod studio;
+pub(crate) mod sync;
 mod trash;
 
 use super::state::AppState;
@@ -61,6 +62,7 @@ pub(crate) fn change_label(request: &ClientRequest) -> Option<&'static str> {
         R::SetPublishConfig { .. } => "cambiar la publicación",
         R::SetStudio { .. } => "cambiar el estudio",
         R::SetPackFeatured { .. } => "cambiar el pack destacado",
+        R::SyncPublished => "sincronizar con lo publicado",
         R::RestoreTrash { .. } => "restaurar de la papelera",
         R::EmptyTrash => "vaciar la papelera",
         R::DeleteTrashItem { .. } => "borrar de la papelera",
@@ -77,6 +79,7 @@ pub(crate) fn change_label(request: &ClientRequest) -> Option<&'static str> {
         | R::ReadFile { .. }
         | R::ListVelocityPlugins { .. }
         | R::GetPublishConfig
+        | R::RenewGithubToken { .. }
         | R::GetStudio { .. }
         | R::ListTrash
         | R::ListBackups { .. } => return None,
@@ -298,6 +301,10 @@ pub(crate) async fn handle_request(
             );
         }
         ClientRequest::GetPublishConfig => settings::get_publish_config(state, tx).await,
+        ClientRequest::SyncPublished => sync::sync_published(state, tx, true),
+        ClientRequest::RenewGithubToken { token } => {
+            settings::renew_github_token(state, tx, &token).await
+        }
         ClientRequest::SetPackFeatured { id, featured } => {
             studio::set_featured(state, tx, id, featured).await
         }
@@ -403,6 +410,8 @@ pub(crate) fn request_server_id(request: &ClientRequest) -> Option<&str> {
         | ClientRequest::SharePack { .. }
         | ClientRequest::ManageInvite { .. }
         | ClientRequest::GetPublishConfig
+        | ClientRequest::SyncPublished
+        | ClientRequest::RenewGithubToken { .. }
         | ClientRequest::ListTrash
         | ClientRequest::EmptyTrash
         | ClientRequest::RestoreTrash { .. }

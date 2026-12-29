@@ -126,9 +126,35 @@ En la pestaña de publicación para GitHub, el indicador suma los archivos de `_
 | `LUM_GITHUB_FILE_MIB` | 10 |
 | `LUM_GITHUB_PACK_MIB` | 30 |
 
-El agente conserva además un tope de 95 MiB por archivo de GitHub. Los límites se aplican al publicar y permiten seguir editando localmente. El espejo comprueba todos los packs del sitio antes de enviar archivos. Si un pack existente excede la cuota, revisalo antes de sincronizar. Las cuotas por pack no limitan el tamaño combinado de varios packs, el historial ni el tráfico. El publicador usa un commit raíz para reemplazar la rama del sitio. Usá un repositorio dedicado para el catálogo.
+El agente conserva además un tope de 95 MiB por archivo de GitHub. Los límites se aplican al publicar y permiten seguir editando localmente. Cada publicación comprueba solo los archivos que va a enviar. Las cuotas por pack no limitan el tamaño combinado de varios packs, el historial ni el tráfico. Usá un repositorio dedicado para el catálogo.
+
+### Publicar entre varias personas
+
+#### Entrar con GitHub
+
+Descargá el Manager de la [release `manager`](https://github.com/Duk3lo/lumineria_launcher/releases/tag/manager), abrilo y pulsá **Conectar con GitHub** en la primera pantalla. El Manager inicia el agente, elige el repositorio que ya tiene web y trae lo publicado. Si hay varios o ninguno, abre **Publicación** para elegir:
+
+1. En **Publicación** pulsá **Conectar con GitHub** y escribí el código en la página que se abre.
+2. Quien administra la organización pulsa una vez **Dar permiso a mi organización** y elige el repositorio en GitHub. Las demás personas necesitan permiso de escritura en ese repositorio.
+3. Elegí el repositorio y pulsá **Publicar aquí**. No hace falta instalar GitHub CLI ni crear tokens.
+
+La sesión se guarda en el llavero del sistema. El acceso vence a las 8 horas y el Manager lo renueva solo en los agentes donde pulsaste **Publicar aquí**. Al desconectar, los agentes conservan el último acceso hasta que venza.
+
+El Client ID de la GitHub App está en `CLIENT_ID` (`apps/manager/src-tauri/src/core/github.rs`). La App debe llamarse `lumineria-manager`, tener **Device Flow** activado, ser pública y pedir solo **Contents** y **Actions** con lectura y escritura. No uses ni guardes un client secret.
+
+#### Cómo se combinan los cambios
+
+Cada publicación agrega un commit que solo cambia su pack, el catálogo y las imágenes. Los packs de otras personas no se tocan y el historial permite recuperar una versión anterior.
+
+El Manager conectado revisa el repositorio cada dos minutos y trae los packs nuevos y los cambios ajenos. **Traer lo publicado** lo hace al momento y recupera también los packs que borraste de tu equipo. Tus cambios sin publicar se conservan. Si otra persona publicó el mismo archivo que cambiaste, queda la versión publicada y la tuya va a la papelera. Un pack retirado del catálogo conserva la copia local. Si dos personas publican a la vez, la segunda recibe un aviso y debe reintentar.
+
+Los cambios de versión de Minecraft o del cargador no se aplican a proyectos con servidor: el Manager avisa para que actualices el servidor.
 
 Para jugar sin publicar, elegí «Exportar o compartir sin GitHub». El archivo comprimido admite hasta 40 MiB. Los códigos guardan una copia en el agente con hasta 256 MiB compartidos y 500 invitaciones. Requieren HTTPS accesible para el canje remoto. El límite de usos y el vencimiento solo afectan a futuras descargas.
+
+### Publicar una versión del Manager
+
+Subí `version` en `apps/manager/src-tauri/tauri.conf.json` y lanzá el flujo **Release Lumineria Manager** desde Actions o con una etiqueta `manager-v…`. Cada versión queda como prerelease para no interferir con el actualizador del launcher, que lee la última release. Al terminar, el flujo renueva los enlaces fijos de la release `manager`, de donde se actualizan los Managers instalados.
 
 ## Cambiar el tipo de instancia
 
@@ -142,7 +168,7 @@ Al habilitar un modpack en un servidor se usa el contenido de Packwiz. Si el ser
 
 ## Mods de una organización de GitHub
 
-En el Manager, abrí el modpack y buscá **Mods de tu estudio** en la pestaña de mods. La primera vez escribí la organización de GitHub, o `cuenta/repositorio` para un mod suelto, y pulsá **Añadir estudio**. Si el equipo no tiene sesión, **Iniciar sesión en GitHub** muestra un código para escribir en la web de GitHub. La sesión la guarda GitHub CLI (`gh`) y determina qué repositorios podés ver.
+En el Manager, abrí el modpack y buscá **Mods de tu estudio** en la pestaña de mods. La primera vez escribí la organización de GitHub, o `cuenta/repositorio` para un mod suelto, y pulsá **Añadir estudio**. Si el equipo no tiene sesión, **Iniciar sesión en GitHub** muestra un código para escribir en la web de GitHub. La sesión se guarda en el llavero del sistema y determina qué repositorios podés ver.
 
 La lista muestra los JAR de las releases publicadas y propone la última versión de cada mod. Desmarcá los que no quieras: la elección se recuerda por pack en ese equipo. El pack cambia al pulsar **Aplicar cambios al modpack**. Una actualización añade el JAR nuevo y después quita el anterior.
 
@@ -171,7 +197,7 @@ Ejemplo para el campo **proyectos** con dos variantes del mismo mod. Sustituí e
 ]
 ```
 
-Para un proyecto de un módulo usá `build` y `build/libs/*.jar`. Si el repositorio carece de `gradlew`, agregá el campo `gradle` con la versión del proyecto. Elegí el patrón del JAR jugable cuando Gradle produzca varias salidas. Para repetir la misma selección guardá el JSON en la variable de Actions `STUDIO_BUILD_MATRIX` y dejá vacío el campo **proyectos**. Desde **Mi estudio**, seleccioná el repositorio donde instalaste el flujo y pulsá **Compilar la matriz en este repositorio** para ejecutar esa selección. La sesión de GitHub CLI necesita permiso de escritura en Actions. Cada entrada genera un artefacto. Si indicás una **etiqueta**, el flujo además prepara una release en borrador en el repositorio de distribución. Revisá los archivos y publicá la release para que aparezca en el Manager. Los artefactos de Actions tienen la visibilidad del repositorio donde corre el flujo.
+Para un proyecto de un módulo usá `build` y `build/libs/*.jar`. Si el repositorio carece de `gradlew`, agregá el campo `gradle` con la versión del proyecto. Elegí el patrón del JAR jugable cuando Gradle produzca varias salidas. Para repetir la misma selección guardá el JSON en la variable de Actions `STUDIO_BUILD_MATRIX` y dejá vacío el campo **proyectos**. Desde **Mi estudio**, seleccioná el repositorio donde instalaste el flujo y pulsá **Compilar la matriz en este repositorio** para ejecutar esa selección. Tu cuenta necesita permiso de escritura en Actions. Cada entrada genera un artefacto. Si indicás una **etiqueta**, el flujo además prepara una release en borrador en el repositorio de distribución. Revisá los archivos y publicá la release para que aparezca en el Manager. Los artefactos de Actions tienen la visibilidad del repositorio donde corre el flujo.
 
 ### Estructura de archivos iniciales
 

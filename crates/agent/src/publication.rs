@@ -11,13 +11,15 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 const RECORD_FILE: &str = "publicacion.json";
+/// Cómo estaba el pack la última vez que coincidió con lo publicado.
+pub const BASE_FILE: &str = "publicado.json";
 const BRAND_FILE: &str = "estudio.json";
 /// Los archivos mayores se comparan por tamaño y fecha.
 const MAX_HASHED: u64 = 1024 * 1024;
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Record {
-    key: String,
+    pub key: String,
     fingerprint: String,
 }
 
@@ -33,7 +35,7 @@ impl Record {
         std::fs::write(server_dir.join(RECORD_FILE), serde_json::to_string(self)?)
     }
 
-    fn read(server_dir: &Path) -> Option<Self> {
+    pub fn read(server_dir: &Path) -> Option<Self> {
         let text = std::fs::read_to_string(server_dir.join(RECORD_FILE)).ok()?;
         serde_json::from_str(&text).ok()
     }
@@ -41,8 +43,9 @@ impl Record {
 
 /// Olvida la publicación `key` tras retirarla.
 pub fn forget(server_dir: &Path, key: &str) {
-    if Record::read(server_dir).is_some_and(|r| r.key == key) {
+    if Record::read(server_dir).is_none_or(|r| r.key == key) {
         let _ = std::fs::remove_file(server_dir.join(RECORD_FILE));
+        let _ = std::fs::remove_file(server_dir.join(BASE_FILE));
     }
 }
 

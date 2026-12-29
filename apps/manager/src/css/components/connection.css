@@ -255,3 +255,8 @@
 body[data-conn="offline"] [data-needs-connection] {
     display: none !important;
 }
+
+/* Separa la entrada con GitHub del resto de opciones locales. */
+#quick-start {
+    margin-bottom: 20px;
+}

@@ -305,6 +305,13 @@ pub enum ClientRequest {
         github_token: Option<String>,
     },
     GetPublishConfig,
+    /// Trae ahora lo publicado (capacidad `published_sync`).
+    SyncPublished,
+    /// Sustituye el acceso de una sesión de GitHub, que vence a las 8 horas (capacidad
+    /// `github_login`). No toca un token pegado a mano.
+    RenewGithubToken {
+        token: String,
+    },
     ExportProject {
         id: String,
         invitation: Option<(u16, u16)>,
@@ -557,6 +564,11 @@ pub enum ServerEvent {
     Trashed {
         item: TrashItem,
     },
+    /// Se trajo lo publicado; sin cambios ni avisos, todo estaba al día.
+    Synced {
+        changes: Vec<String>,
+        warnings: Vec<String>,
+    },
     /// Otra persona conectada al mismo agente pidió un cambio.
     Activity {
         user: String,
@@ -728,6 +740,10 @@ mod tests {
                 github_token: None,
             },
             ClientRequest::GetPublishConfig,
+            ClientRequest::SyncPublished,
+            ClientRequest::RenewGithubToken {
+                token: "ghu_x".into(),
+            },
             ClientRequest::CreateServer {
                 id: id(),
                 config: config(),
@@ -911,6 +927,10 @@ mod tests {
                 items: vec![trash_item()],
             },
             ServerEvent::Trashed { item: trash_item() },
+            ServerEvent::Synced {
+                changes: vec!["p actualizado".into()],
+                warnings: vec![],
+            },
             ServerEvent::TrashRestored { item: trash_item() },
             ServerEvent::BackupList {
                 id: id(),

@@ -13,9 +13,11 @@ import { currentServerStore, serversStore, runtimesStore, setOperationBusy, curr
 import { initLockdown } from './ui/lockdown.js';
 import { invoke_ws_action, listPackwizMods } from './features/actions.js';
 import { initConfirmModal, showConfirm } from './ui/confirmModal.js';
-import { toast, toastError } from './ui/toast.js';
+import { toast, toastError, toastWarning } from './ui/toast.js';
 import { initTrash, renderTrash, handleTrashedEvent, handleTrashRestoredEvent } from './ui/trash.js';
+import { initGithubSession } from './features/github.js';
 import { initPublishSettings, applyRemotePublishConfig  } from './ui/publishSettings.js';
+import { initQuickStart, updateManager } from './ui/quickStart.js';
 import { setPackActionsSupported } from './ui/packActions.js';
 import { initStudio, applyStudio, applyStudioDestination } from './ui/studio.js';
 
@@ -73,9 +75,12 @@ document.addEventListener("DOMContentLoaded", async () => {
         link.onclick = () => invoke('plugin:shell|open', { path: url }).catch(e => toastError(String(e)));
     };
     mode.onchange();
-    initConnection();
     initServerDetail();
     initConfirmModal();
+    document.getElementById('btn-sync-published').onclick = () => {
+        toast('Trayendo lo publicado…', 'info');
+        invoke('sync_published').catch(e => toastError(String(e)));
+    };
     initPublishSettings();
     initStudio();
     initStudioSelection();
@@ -157,6 +162,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     function capabilities(list = []) {
         document.getElementById('ps-scan').dataset.supported = String(list.includes('studio_selection'));
         document.getElementById('ps-scan').dataset.pages = String(list.includes('pack_catalog'));
+        document.getElementById('btn-sync-published').classList.toggle('hidden', !list.includes('published_sync'));
         setPackActionsSupported(list.includes('pack_catalog'));
         document.getElementById('project-mode').dataset.supported = String(list.includes('project_modes'));
         const invites = list.includes('pack_invites');
@@ -176,9 +182,11 @@ document.addEventListener("DOMContentLoaded", async () => {
         bridge.value = '';
         document.getElementById('bridge-status').textContent = bridge.disabled ? 'Este agente no anuncia soporte para el puente.' : 'Colocá el JAR compatible en puentes/ del agente. En Fabric incluí Fabric API en el pack.';
     }
+    const githubSession = initGithubSession(text => toastWarning(text));
     capabilities();
     await listen("agent-connection-lost", () => {
         capabilities();
+        githubSession([]);
         emit(EVENTS.CONNECTION_LOST);
     });
 
@@ -187,6 +195,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
         if (data.type === "welcome") {
             capabilities(data.capabilities);
+            githubSession(data.capabilities || []);
             runtimesStore.set(data.runtimes || []);
         } else if (data.type === "activity") {
             // `toast` escribe el texto como texto, nunca como HTML.
@@ -204,6 +213,17 @@ document.addEventListener("DOMContentLoaded", async () => {
         } else if (data.type === "servers") {
             // El agente los envía cada pocos segundos: sin cambios no se repinta nada.
             if (JSON.stringify(data.servers) !== JSON.stringify(serversStore.get())) serversStore.set(data.servers);
+        } else if (data.type === "synced") {
+            data.changes.forEach(line => toast(line, 'success'));
+            data.warnings.forEach(line => toastWarning(line));
+            if (!data.changes.length && !data.warnings.length) toast('Todo está al día con lo publicado', 'success');
+            if (data.changes.length) {
+                invoke_ws_action({ type: "list_servers" });
+                if (current.id) {
+                    listPackwizMods(current.id);
+                    refreshExplorers();
+                }
+            }
         } else if (data.type === "install_progress") {
             updateStatus(`[${data.percentage}%] ${data.step}`, "#fab387");
             setProgress(data.percentage, data.step);
@@ -293,5 +313,10 @@ document.addEventListener("DOMContentLoaded", async () => {
         }
     });
 
+    // Antes de conectar: el agente local no puede estar en marcha al actualizar.
+    await updateManager(text => toast(text, 'info', { duration: 600000 }))
+        .catch(e => toastWarning('No se pudo actualizar el Manager: ' + e));
+    initConnection();
+    initQuickStart();
     await restoreLastConnection();
 });
